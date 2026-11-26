@@ -1,0 +1,54 @@
+{
+  "edition": "Painkiller Black",
+  "black_edition": true,
+  "renderer": "D3Dev.dll imports d3d9.dll Direct3DCreate9",
+  "files": [
+    {
+      "file": "Painkiller.exe",
+      "sha256": "04847e193c96120edf55e4735c29c52401918ae6c327443788e9667d86d7da97",
+      "image_base": "0x400000",
+      "size_of_image": "0x16d000",
+      "entry_rva": "0x4409d",
+      "imports_d3d9_Direct3DCreate9": false
+    },
+    {
+      "file": "Engine.dll",
+      "sha256": "100aea0ae0f22e4e9ec745d0f4c6ea6d02061ebe296ee2e7b4eab84b67f93c52",
+      "image_base": "0x10000000",
+      "size_of_image": "0x5045000",
+      "entry_rva": "0x28c196",
+      "imports_d3d9_Direct3DCreate9": false
+    },
+    {
+      "file": "D3Dev.dll",
+      "sha256": "ff8be635eefad376fe0d842710ca69a0c594231edfb6ca469f5fd8f6b9fc9810",
+      "image_base": "0x10000000",
+      "size_of_image": "0x13d000",
+      "entry_rva": "0xdc8c4",
+      "imports_d3d9_Direct3DCreate9": true
+    },
+    {
+      "file": "binkw32.dll",
+      "sha256": "9864b04caa66645b0040bcf46995400beb11050bca106a7eb60d93cf708311ec",
+      "image_base": "0x18000000",
+      "size_of_image": "0x68000",
+      "entry_rva": "0x5fab",
+      "imports_d3d9_Direct3DCreate9": false
+    },
+    {
+      "file": "mss32.dll",
+      "sha256": "24ea6b88e5dbcf9488a1d4e4adbf5d13a6f7c90705608e9735ba1d2009e5eee3",
+      "image_base": "0x21100000",
+      "size_of_image": "0x64000",
+      "entry_rva": "0x30aa0",
+      "imports_d3d9_Direct3DCreate9": false
+    }
+  ],
+  "data": [
+    {
+      "file": "Data/Shaders.pak",
+      "sha256": "5fdddab67dfd5e66ca3f72ddacda679657f24a3d39532c2e137d32ca6d5a05e7",
+      "use": "shaders translated at build time (tools/build_shaders.py)"
+    }
+  ]
+}

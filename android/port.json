@@ -1,0 +1,372 @@
+{
+  "schema": 1,
+  "app": {
+    "label": "Painkiller",
+    "title": "Painkiller",
+    "subtitle": {
+      "en": "Painkiller Black Edition ARM64",
+      "ru": "Painkiller Black Edition ARM64"
+    },
+    "logTag": "painkiller",
+    "storage": "Painkiller",
+    "gogInstaller": "libinnoextract.so",
+    "github": "phys-winner/pc_decomp_pk",
+    "languages": [
+      "en",
+      "ru"
+    ],
+    "allFilesAccess": true,
+    "localNetwork": true,
+    "autoLaunch": false,
+    "performanceHud": true,
+    "processes": {
+      "launcher": ":launcher"
+    },
+    "licenses": [
+      {
+        "path": "painkiller-port-license.txt",
+        "title": "Painkiller Android port (GPL-3.0-or-later)"
+      },
+      {
+        "path": "third-party-notices.txt",
+        "title": "Third-party notices"
+      },
+      {
+        "path": "minimp3-license.txt",
+        "title": "minimp3 (CC0-1.0)"
+      },
+      {
+        "path": "dlmalloc-license.txt",
+        "title": "dlmalloc (MIT-0)"
+      },
+      {
+        "path": "glslang-license.txt",
+        "title": "glslang (upstream notices)"
+      },
+      {
+        "path": "pcrecomp-license.txt",
+        "title": "pcrecomp (MIT)"
+      },
+      {
+        "path": "fsr1-license.txt",
+        "title": "AMD FidelityFX Super Resolution 1 (MIT)"
+      },
+      {
+        "path": "mojoshader-license.txt",
+        "title": "MojoShader (zlib)"
+      },
+      {
+        "path": "fix-compilation-credits.txt",
+        "title": "Randomguy7's Painkiller Fix Compilation (credits)"
+      },
+      {
+        "path": "astcenc-license.txt",
+        "title": "Arm ASTC Encoder (Apache-2.0)"
+      },
+      {
+        "path": "etcpak-license.txt",
+        "title": "etcpak (BSD-3-Clause)"
+      },
+      {
+        "path": "innoextract-license.txt",
+        "title": "innoextract (zlib)"
+      },
+      {
+        "path": "boost-license.txt",
+        "title": "Boost (BSL-1.0)"
+      },
+      {
+        "path": "bzip2-license.txt",
+        "title": "bzip2"
+      },
+      {
+        "path": "liblzma-license.txt",
+        "title": "liblzma (public domain)"
+      }
+    ]
+  },
+  "theme": {
+    "background": [
+      "#3A0E0B",
+      "#170707",
+      "#070303"
+    ],
+    "card": "#E6170A08",
+    "cardStroke": "#55E0452B",
+    "cell": "#2E1512",
+    "accent": "#E0452B",
+    "accentDark": "#A3301D",
+    "primaryFill": "#4A140E",
+    "playGlow": "#F0603F",
+    "playParticles": "#FFC98A",
+    "playParticleStyle": "embers",
+    "text": "#F6EEE6",
+    "muted": "#C4AFA7",
+    "error": "#FF7D6E",
+    "good": "#A7D99A",
+    "titleFont": "serif-bold"
+  },
+  "textures": {
+    "backend": "org.painkiller.port.TextureCache",
+    "separateCache": true,
+    "formats": [
+      "DXT1",
+      "DXT3",
+      "DXT5"
+    ],
+    "etc2Formats": [
+      "ETC2_RGB",
+      "ETC2_RGBA"
+    ],
+    "astcFormats": [
+      "ASTC_4x4"
+    ],
+    "hint": {
+      "en": "ASTC 4x4 keeps more detail; ETC2 takes less space for opaque textures and works on every OpenGL ES 3 GPU. Both replace decoding DXT on the CPU and use a quarter of the memory or less. The cache is a separate file you can delete; the game's files are not changed.",
+      "ru": "ASTC 4x4 лучше сохраняет детали; ETC2 занимает меньше места для непрозрачных текстур и работает на любом GPU с OpenGL ES 3. Оба варианта заменяют декодирование DXT на процессоре и занимают в памяти четверть объёма или меньше. Кэш — отдельный файл, его можно удалить; файлы игры не изменяются."
+    }
+  },
+  "distributions": [
+    {
+      "id": "painkiller",
+      "title": "Painkiller",
+      "version": "Black Edition 1.64",
+      "activity": "org.painkiller.port.GameActivity",
+      "renderers": [
+        "gles",
+        "vulkan",
+        "vulkan-turnip",
+        "vulkan-panvk"
+      ],
+      "parts": [
+        {
+          "id": "game",
+          "title": {
+            "en": "Game files",
+            "ru": "Файлы игры"
+          },
+          "folder": "{storage}/game",
+          "marker": "Bin/Painkiller.exe",
+          "required": [
+            "Bin/Painkiller.exe",
+            "Bin/Engine.dll",
+            "Bin/D3Dev.dll",
+            "Bin/binkw32.dll",
+            "Bin/mss32.dll",
+            "Data/Fonts.pak",
+            "Data/Items.pak",
+            "Data/Levels.pak",
+            "Data/LScripts.pak",
+            "Data/Maps.pak",
+            "Data/Maps2.pak",
+            "Data/Models.pak",
+            "Data/Models1.pak",
+            "Data/Scripts.pak",
+            "Data/Shaders.pak",
+            "Data/Textures.pak",
+            "Data/Textures2.pak"
+          ],
+          "needed": [
+            "Bin/",
+            "Data/"
+          ],
+          "mount": true
+        }
+      ]
+    }
+  ],
+  "renderers": {
+    "default": "gles",
+    "modes": [
+      {
+        "id": "gles",
+        "kind": "gles",
+        "gles": "3.1",
+        "textureCache": "read",
+        "title": "OpenGL ES",
+        "description": {
+          "en": "The port's native OpenGL ES renderer. Requires OpenGL ES 3.1.",
+          "ru": "Нативный рендерер порта на OpenGL ES. Требуется OpenGL ES 3.1."
+        }
+      },
+      {
+        "id": "vulkan",
+        "kind": "vulkan",
+        "textureCache": "read",
+        "title": "Vulkan",
+        "vulkan": "1.0",
+        "probe": "version",
+        "vulkanRequires": [
+          "androidSurface",
+          "swapchain",
+          "graphicsQueue"
+        ],
+        "description": {
+          "en": "The port's native Vulkan renderer on the system driver. Requires Vulkan 1.0.",
+          "ru": "Нативный рендерер порта на Vulkan с системным драйвером. Требуется Vulkan 1.0."
+        }
+      },
+      {
+        "id": "vulkan-turnip",
+        "aliases": [
+          "turnip"
+        ],
+        "kind": "turnip",
+        "textureCache": "read",
+        "title": "Vulkan (Turnip)",
+        "vulkan": "1.0",
+        "probe": "version",
+        "minSdk": 30,
+        "adreno": [
+          600,
+          799
+        ],
+        "vulkanRequires": [
+          "androidSurface",
+          "swapchain",
+          "graphicsQueue"
+        ],
+        "driver": "libpk_turnip.so",
+        "libraries": [
+          "libadrenotools.so",
+          "libmain_hook.so",
+          "libhook_impl.so",
+          "libfile_redirect_hook.so",
+          "libgsl_alloc_hook.so",
+          "libc++_shared.so",
+          "libpk_turnip.so"
+        ],
+        "description": {
+          "en": "The native Vulkan renderer on Mesa Turnip for Adreno 6xx/7xx, or on a driver you import. It samples the game's DXT textures directly.",
+          "ru": "Нативный рендерер Vulkan на Mesa Turnip для Adreno 6xx/7xx или на импортированном вами драйвере. Читает DXT-текстуры игры напрямую."
+        }
+      },
+      {
+        "id": "vulkan-panvk",
+        "aliases": [
+          "panvk"
+        ],
+        "kind": "panvk",
+        "textureCache": "read",
+        "title": "Vulkan (PanVK)",
+        "vulkan": "1.0",
+        "probe": "version",
+        "minSdk": 30,
+        "vulkanRequires": [
+          "androidSurface",
+          "swapchain",
+          "graphicsQueue"
+        ],
+        "driver": "libvulkan_panfrost.so",
+        "libraries": [
+          "libadrenotools.so",
+          "libmain_hook.so",
+          "libhook_impl.so",
+          "libfile_redirect_hook.so",
+          "libgsl_alloc_hook.so",
+          "libc++_shared.so",
+          "libvulkan_panfrost.so"
+        ],
+        "description": {
+          "en": "The native Vulkan renderer on Mesa PanVK for compatible Mali GPUs, or on a driver you import. It samples the game's DXT textures directly. On the Lenovo TB373FU and the Redmi Note 8 Pro it draws into linear window buffers (a fix for corrupted frames found in other ports).",
+          "ru": "Нативный рендерер Vulkan на Mesa PanVK для совместимых Mali или на импортированном вами драйвере. Читает DXT-текстуры игры напрямую. На Lenovo TB373FU и Redmi Note 8 Pro выводит кадр в линейные буферы окна (исправление искажённых кадров из других портов)."
+        }
+      }
+    ]
+  },
+  "cleanup": {
+    "categories": [
+      {
+        "id": "installer",
+        "part": "game",
+        "title": {
+          "en": "GOG installer leftovers (uninstaller, GOG Galaxy files, icons, web cache)",
+          "ru": "Остатки установщика GOG (деинсталлятор, файлы GOG Galaxy, значки, веб-кэш)"
+        },
+        "globs": [
+          "unins*",
+          "goggame-*",
+          "goglog.ini",
+          "webcache.zip",
+          "*.ico",
+          "*.lnk",
+          "Bin/goggame-*"
+        ]
+      },
+      {
+        "id": "documents",
+        "part": "game",
+        "title": {
+          "en": "Manuals and readme (Docs)",
+          "ru": "Руководства и readme (Docs)"
+        },
+        "globs": [
+          "Docs/"
+        ]
+      },
+      {
+        "id": "tools",
+        "part": "game",
+        "title": {
+          "en": "Level editor and model exporters (Windows only)",
+          "ru": "Редактор уровней и экспортёры моделей (только для Windows)"
+        },
+        "globs": [
+          "Bin/Editor/",
+          "Exporters/"
+        ]
+      }
+    ]
+  },
+  "hints": {
+    "gameFiles": {
+      "en": "Game files: choose the installed GOG Painkiller Black Edition folder, a ZIP, or an offline setup EXE with all adjacent BIN files (English or Russian). The port accepts only this edition's files; Data/Movies (videos) is optional.",
+      "ru": "Файлы игры: выберите папку установленной Painkiller Black Edition из GOG, ZIP или EXE офлайн-установщика со всеми соседними BIN-файлами (английская или русская версия). Порт принимает файлы только этого издания; Data/Movies (видеоролики) необязательна."
+    }
+  },
+  "options": [
+    {
+      "key": "adpf",
+      "type": "bool",
+      "default": "1",
+      "title": {
+        "en": "Performance hints (ADPF)",
+        "ru": "Подсказки производительности (ADPF)",
+        "de": "Leistungshinweise (ADPF)",
+        "pl": "Wskazówki wydajności (ADPF)"
+      },
+      "hint": {
+        "en": "Reports frame work to Android performance hints on supported devices. Turn off if the device overheats or frame times become unstable. Applies at the next game start.",
+        "ru": "Передаёт Android время работы кадра через ADPF на поддерживаемых устройствах. Выключите при перегреве или нестабильном времени кадров. Применяется при следующем запуске игры.",
+        "de": "Meldet die Bildarbeitszeit an Android auf unterstützten Geräten. Bei Überhitzung oder unruhigen Bildzeiten ausschalten. Gilt ab dem nächsten Spielstart.",
+        "pl": "Przekazuje Androidowi czas pracy klatki na obsługiwanych urządzeniach. Wyłącz przy przegrzewaniu lub niestabilnym czasie klatek. Działa od następnego uruchomienia gry."
+      }
+    },
+    {
+      "key": "fixes",
+      "type": "bool",
+      "default": "1",
+      "title": {
+        "en": "Fix Compilation: fixes",
+        "ru": "Fix Compilation: исправления"
+      },
+      "hint": {
+        "en": "Randomguy7's Painkiller Fix Compilation v4.4 (ModDB), carried by the port: fixes of crashes, monster states, sounds and texts that leave the balance as it is.",
+        "ru": "Painkiller Fix Compilation v4.4 от Randomguy7 (ModDB), входит в порт: исправления вылетов, состояний монстров, звуков и текстов без изменения баланса."
+      }
+    },
+    {
+      "key": "fixes_gameplay",
+      "type": "bool",
+      "default": "0",
+      "title": {
+        "en": "Fix Compilation: balance and gameplay",
+        "ru": "Fix Compilation: баланс и геймплей"
+      },
+      "hint": {
+        "en": "The changes of its unofficial patch 1.65: item and monster positions on the levels, Tarot cards, weapons, statistics. Changes the game's version to 1.65; better for a new game. Online servers that check scripts may refuse it.",
+        "ru": "Изменения её неофициального патча 1.65: расстановка предметов и монстров на уровнях, карты Таро, оружие, статистика. Меняет версию игры на 1.65; лучше для новой игры. Сетевые серверы, проверяющие скрипты, могут не пустить."
+      }
+    }
+  ]
+}

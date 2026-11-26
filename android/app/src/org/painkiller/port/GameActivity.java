@@ -1,0 +1,1233 @@
+package org.painkiller.port;
+
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlarmManager;
+import android.app.AlertDialog;
+import android.app.ApplicationExitInfo;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.hardware.display.DisplayManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputConnectionWrapper;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.lang.ref.WeakReference;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+import org.painkiller.port.launcher.FpsOverlay;
+import org.painkiller.port.launcher.Launch;
+
+/** Landscape surface, device-sized picture, and the editable touch layer. The shared launcher
+ *  (org.painkiller.port.launcher) starts it with the game folder and the renderer; it hears back
+ *  whether the game refused to start, showed its first frame or ended. */
+public final class GameActivity extends Activity implements SurfaceHolder.Callback, GameControls.Host {
+    private static boolean engineLoaded;
+    /** The activity onGameExit reports to (the native exit callback has no instance). */
+    private static WeakReference<GameActivity> current = new WeakReference<>(null);
+
+    /** The installed library is marked read-only before it is mapped. */
+    static void loadEngine(android.content.Context context) {
+        if (engineLoaded) return;
+        java.io.File lib = new java.io.File(context.getApplicationInfo().nativeLibraryDir, "libpainkiller.so");
+        lib.setReadOnly();
+        if (lib.canWrite()) android.util.Log.w("painkiller", "engine still writable " + lib.getAbsolutePath());
+        System.load(lib.getAbsolutePath());
+        engineLoaded = true;
+    }
+
+    static native void nativeSurface(Surface surface);
+    static native int nativeStart(String game, String images, String userdata,
+                                  android.content.res.AssetManager assets, boolean crashTest, int renderScale,
+                                  int logicalW, int logicalH, boolean worldFsr, boolean uiFsr);
+    static native void nativePause(boolean paused);
+    static native boolean nativePointer(float x, float y, boolean relative);
+    static native void nativeKey(int vk, boolean down);
+    /** A physical mouse: DirectInput counts, wheel detents, buttons 0-4. */
+    static native void nativeMouseMove(float dx, float dy);
+    static native void nativeMouseWheel(float detents);
+    static native void nativeMouseButton(int button, boolean down);
+    /** A physical gamepad: the touch packet of its own source (pk_port.c). */
+    static native boolean nativePad(float moveX, float moveY, float lookX, float lookY, int held, long context);
+    static native void nativePadReset();
+    static native int nativeConfigure(float fps);
+    private static native long nativeFrameTimes(int[] intervalsUs);
+    /** The port's current settings (key=value lines) for the Android page of the game's options. */
+    static native void nativePortValues(String values);
+    /** What the page sent since the last call: key=value lines and !commands; null when nothing. */
+    static native String nativePortPoll();
+    static native int nativeBackAction(boolean settingsOpen, boolean editorOpen, boolean gameStarted);
+    static native void nativeDisplayRates(float[] rates, float current);
+    static native float nativeResolveCap(float saved, int legacy, float refresh, int[] migrated);
+    static native boolean nativeFalseGamepad(String name);
+    /** 0 while the world owns input; else the bits of the engine's screens (menu, loading, board...). */
+    static native int nativeGameState();
+    /** The touch layer's input context: (epoch << 2) | mode, mode 1 nothing, 2 the world, 3 the engine's pointer screens. */
+    static native long nativeTouchContext();
+    /** Stick (right and forward positive), look in mouse counts, TouchInput's held bits; false: a stale context. */
+    static native boolean nativeTouch(float moveX, float moveY, float lookX, float lookY, int held, long context);
+    static native void nativeTouchReset();
+    static native void nativeTouchUiAction(int action, long context);
+    static native int nativeWeaponState();
+    static native boolean nativeTouchZoomSupported();
+    private static native boolean nativeInLevel();
+    static native void nativeMenuCursor(boolean visible);
+    static native void nativeGyro(float dx, float dy, long context);
+    static native int nativeAimState();
+    private static native void nativePortSync(boolean touchVisible, float displayHz);
+    private static native void nativeControlOptions();
+    private static native boolean nativeCheat(int command);
+    static native void nativePreviousExit(int reason);
+    static native long nativeTextEditorTarget();
+    static native boolean nativeMenuKeyCapture();
+    static native void nativeText(String text);
+    static native void nativeDelete();
+    static native void nativeTextEditorClose();
+    /** INT_MIN while the game loads, INT_MAX once a frame was presented, else what the game thread returned. */
+    static native int nativeStatus();
+    /** Why the game's PE images could not be made ("missing" or "mismatch", a tab, Bin/...); null if they were. */
+    static native String nativeImageProblem();
+    /** The launcher's Vulkan mode whose driver could not start (the renderer then runs OpenGL ES); null if none. */
+    /** Lets the native exit (ExitProcess, the CRT's exit) call onGameExit before it ends the process. */
+    static native void nativeExitCallback();
+
+    private volatile Launch launch;
+    private boolean started;
+    /** The game presented a frame; the game thread returned (its engine cannot start again). */
+    private boolean frameShown, ended;
+    private boolean displayApplied;
+    private int width, height;
+    private FrameLayout root;
+    private FpsOverlay fpsOverlay;
+    private String fpsOverlayMode;
+    private GameControls controls;
+    private PhysicalInput physical;
+    private GyroInput gyro;
+    private boolean resumed;
+    private float displayHz = 60f;
+    private boolean externalControls, touchPromptShown;
+    private AlertDialog touchPrompt;
+    private AlertDialog modal;
+    private boolean bloomWarningPending;
+    private boolean escapeConsumed;
+    private TouchLayoutEditor layoutEditor;
+    private View settings;
+    private TextView status;
+    private EditText editor;
+    private boolean editorShown;
+    private boolean editorMute;
+    private long editorTarget;
+    private final Runnable boot = this::startGame;
+    /* Randomguy7's Fix Compilation: checked once per start (FixPack); the layer the game reads. */
+    private boolean fixesChecked;
+    private String fixesChoice = "";
+    private boolean fixesFound;
+    private File fixesLayer;
+    private final Runnable editorPoll = new Runnable() {
+        @Override public void run() {
+            pollEditor();
+            if (controls != null) controls.postDelayed(this, 200);
+        }
+    };
+    /** The Android page of the game's options (android/port/Port.lua) answers through the native side. */
+    private final Runnable portPoll = new Runnable() {
+        @Override public void run() {
+            if (started) {
+                String reply = nativePortPoll();
+                if (reply != null) applyPortReply(reply);
+                showBloomWarning();
+            }
+            if (controls != null) controls.postDelayed(this, 250);
+        }
+    };
+    private final DisplayManager.DisplayListener displays = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { }
+        @Override public void onDisplayRemoved(int id) { }
+        @Override public void onDisplayChanged(int id) {
+            if (displayApplied && getWindowManager().getDefaultDisplay().getDisplayId() == id) applyDisplay();
+        }
+    };
+    /** The launcher learns of the first presented frame (the start counts, this renderer works) and of a
+     *  game thread that returned instead of ending the process. */
+    private final Runnable statusPoll = new Runnable() {
+        @Override public void run() {
+            if (!started || ended) return;
+            int result = nativeStatus();
+            if (result == Integer.MAX_VALUE) {
+                if (!frameShown) {
+                    frameShown = true;
+                    android.util.Log.i("painkiller", "first frame");
+                    if (launch != null) launch.firstFrame(root);
+                    offerTouchControls();
+                }
+                if (resumed && nativeInLevel() && prefs().getBoolean("touchVisible", true))
+                    hintOnce("scoresHintSeen", "Tap the upper-center HUD to show or hide the level results.",
+                        "Коснитесь панели вверху по центру, чтобы показать или скрыть результаты уровня.");
+            } else if (result != Integer.MIN_VALUE && result != Integer.MAX_VALUE - 1) {
+                gameEnded(result);
+                return;
+            }
+            if (controls != null) controls.postDelayed(this, frameShown ? 1000 : 100);
+        }
+    };
+    private AudioFocusRequest audioFocus;
+    private Object backCallback;
+    private long backDownTime = -1;
+    private long backKeyUptime = -1;
+    private boolean backConsumed, backToLauncher;
+    private final AudioManager.OnAudioFocusChangeListener audioFocusListener = focus -> { };
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        /* Before native code: the launcher's PORT_* variables (renderer, game folder, version) go
+           into the process environment. */
+        launch = attachLauncher();
+        loadEngine(this);
+        current = new WeakReference<>(this);
+        nativeExitCallback();
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            android.window.OnBackInvokedCallback callback = this::back;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            backCallback = callback;
+        }
+        requestAudioFocus();
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams windowOptions = getWindow().getAttributes();
+            windowOptions.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(windowOptions);
+        }
+        hideSystemUi();
+        phoneInterface();
+        SurfaceView surface = new SurfaceView(this);
+        surface.getHolder().addCallback(this);
+        surface.setFocusable(false);
+        controls = new GameControls(this);
+        controls.setHost(this);
+        controls.setBackAction(this::backFromEdge);
+        gyro = new GyroInput(controls);
+        physical = new PhysicalInput(this, controls, controls, new PhysicalInput.Host() {
+            @Override public void escape(boolean down) { physicalEscape(down); }
+            @Override public boolean panelOpen() { return modal != null || layoutEditor != null || settings != null || controls.isEditing(); }
+            @Override public boolean running() { return GameActivity.this.running(); }
+            @Override public void devicesChanged() { offerTouchControls(); }
+            @Override public boolean pauseOptions() { return GameActivity.this.pauseOptions(); }
+        });
+        controls.setContextListener(context -> {
+            physical.contextChanged(context);
+            updateGyro();
+        });
+        controls.setCaptureLost(physical::captureLost);
+        PhysicalInput.hideSystemPointer(controls);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        if (Build.VERSION.SDK_INT >= 29) {
+            frame.setForceDarkAllowed(false);
+            surface.setForceDarkAllowed(false);
+        }
+        /* The SurfaceView punches a hole. An opaque background fills that hole and hides the GL buffer. */
+        frame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        frame.addView(controls, new FrameLayout.LayoutParams(-1, -1));
+        attachEditor(frame);
+        attachStatus(frame);
+        root = frame;
+        setContentView(frame);
+        controls.post(editorPoll);
+        controls.post(portPoll);
+    }
+
+    private Launch attachLauncher() {
+        try {
+            return Launch.attach(this);
+        } catch (RuntimeException noLauncher) {
+            android.util.Log.w("painkiller", "launcher: " + noLauncher);
+            return null;
+        }
+    }
+
+    /** The launcher started this activity again: before the game runs, with this start's choices;
+     *  while it runs, the start counts once a frame was shown (the launcher recorded a new start). */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (ended) return;
+        if (!started) {
+            setIntent(intent);
+            launch = attachLauncher();
+        } else if (frameShown) {
+            setIntent(intent);
+            Launch again = attachLauncher();
+            if (again != null) {
+                launch = again;
+                launch.firstFrame(root);
+            }
+        }
+    }
+
+    /** The native exit (android/host/port_launcher.c) right before the game ends its own process:
+     *  the launcher records the exit code and opens again after a clean exit. Any thread. */
+    private static void onGameExit(int code) {
+        GameActivity activity = current.get();
+        android.util.Log.i("painkiller", "game exit " + code);
+        if (activity != null && activity.launch != null) activity.launch.exiting(code, null);
+    }
+
+    /** The activity's own messages in the launcher's language (Russian or English). */
+    String say(String english, String russian) {
+        String language = launch != null ? launch.language() : Locale.getDefault().getLanguage();
+        return "ru".equals(language) || "uk".equals(language) || "be".equals(language) ? russian : english;
+    }
+
+    /** A message over the black screen when the game cannot start or has stopped; a tap leads to the launcher. */
+    private void attachStatus(FrameLayout frame) {
+        status = new TextView(this);
+        status.setTextColor(0xFFF8F1E3);
+        status.setTextSize(16);
+        status.setGravity(Gravity.CENTER);
+        status.setBackgroundColor(0xE0101014);
+        int pad = dp(24);
+        status.setPadding(pad, pad, pad, pad);
+        status.setOnClickListener(v -> toLauncher());
+        status.setVisibility(View.GONE);
+        frame.addView(status, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void showStatus(String text) {
+        if (status == null) return;
+        status.setText(text + "\n\n" + say("Tap to open the launcher.", "Нажмите, чтобы открыть лаунчер."));
+        status.setVisibility(View.VISIBLE);
+        status.bringToFront();
+    }
+
+    /** The renderer id that really runs (for the HUD; any thread). */
+    private String runningRenderer() {
+        return getIntent().getStringExtra(org.painkiller.port.launcher.Launch.EXTRA_RENDERER);
+    }
+
+    /** The selected renderer could not start or lost its GPU device (render/pkr_present.c
+     *  pkr_renderer_failed through host/port_launcher.c, on the game's thread). No other renderer or driver
+     *  takes over (owner's decision, 24 November 2026): the launcher opens and offers its next renderer, and
+     *  this process ends. The native record (`recorded`) carries the time since the first frame the renderer
+     *  presented, which the status poll learns later: it is kept, and Launch.rendererFailed, which writes the
+     *  record from this side's first frame, runs only when the native one is missing. Any thread. */
+    private static void onRendererFailed(String reason, boolean deviceLost, boolean recorded) {
+        GameActivity activity = current.get();
+        android.util.Log.e("painkiller", "renderer failure (" + (deviceLost ? "GPU device lost" : "did not start") + "): " + reason);
+        if (activity == null) return;
+        if (!recorded && activity.launch != null) activity.launch.rendererFailed(reason, deviceLost);
+        if (activity.launch != null) Launch.openLauncher(activity, activity.launch.distribution());
+        activity.finish();
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    /** A start the game refuses before its native code runs: shown here and on the launcher's card. */
+    private void refuse(String reason) {
+        android.util.Log.w("painkiller", "start refused: " + reason);
+        showStatus(reason);
+        if (launch != null) launch.failed(reason);
+    }
+
+    /** The game thread returned instead of ending the process: 0 goes back to the launcher; else the
+     *  reason stays on screen. Images that could not be made are a refusal: the game files are wrong. */
+    private void gameEnded(int code) {
+        ended = true;
+        if (fpsOverlay != null) fpsOverlay.stop();
+        android.util.Log.i("painkiller", "game thread returned " + code);
+        if (code == 0) {
+            if (launch != null) launch.exited(0);
+            else finish();
+            return;
+        }
+        String problem = frameShown ? null : nativeImageProblem();
+        if (problem != null && problem.indexOf('\t') > 0) {
+            String file = problem.substring(problem.indexOf('\t') + 1);
+            String reason = problem.startsWith("mismatch")
+                ? String.format(say("%s is not the file of Painkiller Black Edition 1.64 (GOG) this port is built for. "
+                    + "Other versions of the game are not supported.",
+                    "%s — не тот файл Painkiller Black Edition 1.64 (GOG), для которой собран порт. "
+                    + "Другие версии игры не поддерживаются."), file)
+                : String.format(say("The game files lack %s.", "В файлах игры нет %s."), file);
+            showStatus(reason);
+            if (launch != null) launch.failed(reason);
+            return;
+        }
+        if (launch != null) launch.exited(code);
+        showStatus(String.format(Locale.ROOT, say("The game stopped: code %d. Log: %s/painkiller.log",
+            "Игра остановилась: код %d. Журнал: %s/painkiller.log"), code, userdataDir()));
+    }
+
+    /** The launcher, which shows this game (and why it did not start, when it did not). An engine
+     *  whose thread ended cannot start again in this process, so the process ends too. */
+    private void toLauncher() {
+        if (launch != null) Launch.openLauncher(this, launch.distribution());
+        finish();
+        if (ended) android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    /** The port settings' "Launcher": the game ends (unsaved progress with it) and the launcher opens. */
+    private void quitToLauncher() {
+        new android.app.AlertDialog.Builder(this)
+            .setMessage(say("Quit the game and open the launcher? Unsaved progress will be lost.",
+                "Выйти из игры в лаунчер? Несохранённый прогресс будет потерян."))
+            .setPositiveButton(say("Quit", "Выйти"), (dialog, which) -> {
+                android.util.Log.i("painkiller", "quit to launcher");
+                if (launch != null) launch.exited(0);
+                else toLauncher();
+            })
+            .setNegativeButton(say("Cancel", "Отмена"), null)
+            .show();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && physical != null) physical.release();
+        if (hasFocus) hideSystemUi();
+        updateGyro();
+    }
+
+    private void hideSystemUi() {
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            if (decor.getWindowInsetsController() != null) {
+                decor.getWindowInsetsController().setSystemBarsBehavior(
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                decor.getWindowInsetsController().hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+            }
+        }
+    }
+
+    /** A phone starts at 150% once, the same rule UT3 uses, until the player picks a scale. */
+    private void phoneInterface() {
+        SharedPreferences prefs = prefs();
+        if (prefs.getBoolean("uiDefaultApplied", false)) return;
+        SharedPreferences.Editor editor = prefs.edit().putBoolean("uiDefaultApplied", true);
+        if (!prefs.contains("uiPercent")) {
+            android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            boolean known = metrics.xdpi > 50 && metrics.ydpi > 50;
+            double inches = known ? Math.hypot(metrics.widthPixels / metrics.xdpi, metrics.heightPixels / metrics.ydpi) : 0;
+            boolean phone = known ? inches < 7.0 : getResources().getConfiguration().smallestScreenWidthDp < 600;
+            if (phone) editor.putInt("uiPercent", 150);
+        }
+        editor.commit();
+    }
+
+    private SharedPreferences prefs() { return getSharedPreferences("port", MODE_PRIVATE); }
+
+    @Override public void surfaceCreated(SurfaceHolder holder) { nativeSurface(holder.getSurface()); }
+
+    @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+        width = w;
+        height = h;
+        nativeSurface(holder.getSurface());
+        controls.removeCallbacks(boot);
+        controls.postDelayed(boot, 200);
+    }
+
+    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        controls.removeCallbacks(boot);
+        nativeSurface(null);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (manager != null) manager.registerDisplayListener(displays, null);
+        if (displayApplied) applyDisplay();
+        requestAudioFocus();
+        nativePause(false);
+        if (!ended) {
+            String mode = Launch.option(this, "fps_counter");
+            if (!Objects.equals(mode, fpsOverlayMode)) {
+                if (fpsOverlay != null) root.removeView(fpsOverlay);
+                fpsOverlayMode = mode;
+                /* The renderer row names what really runs: OpenGL ES after a Vulkan driver failed to start. */
+                fpsOverlay = FpsOverlay.create(this, mode, GameActivity::nativeFrameTimes, this::runningRenderer, () -> 0, null);
+                if (fpsOverlay != null) root.addView(fpsOverlay, 1, new FrameLayout.LayoutParams(-1, -1));
+            }
+            if (fpsOverlay != null) fpsOverlay.start();
+        }
+        hideSystemUi();
+        updateGyro();
+        offerTouchControls();
+        /* Back from the system settings (access to files) or another app: a refused start is checked again. */
+        if (!started && !ended && controls != null && status != null && status.getVisibility() == View.VISIBLE) {
+            controls.removeCallbacks(boot);
+            controls.postDelayed(boot, 200);
+        }
+    }
+
+    @Override protected void onPause() {
+        android.util.Log.i("painkiller", "pause");
+        resumed = false;
+        DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (manager != null) manager.unregisterDisplayListener(displays);
+        updateGyro();
+        if (fpsOverlay != null) fpsOverlay.stop();
+        if (controls != null) controls.release();
+        if (physical != null) physical.release();
+        nativePause(true);
+        abandonAudioFocus();
+        super.onPause();
+    }
+
+    @Override protected void onUserLeaveHint() {
+        android.util.Log.i("painkiller", "user leave");
+        super.onUserLeaveHint();
+    }
+
+    @Override protected void onDestroy() {
+        if (current.get() == this) current = new WeakReference<>(null);
+        if (physical != null) physical.destroy();
+        abandonAudioFocus();
+        if (backCallback != null && android.os.Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                (android.window.OnBackInvokedCallback) backCallback);
+        super.onDestroy();
+    }
+
+    private void updateGyro() {
+        if (gyro == null) return;
+        SharedPreferences p = prefs();
+        boolean play = resumed && running() && hasWindowFocus() && modal == null && layoutEditor == null &&
+            (nativeTouchContext() & 3) == 2;
+        gyro.update(play, clamp(p.getInt("gyroMode", 0), 0, 4), clamp(p.getInt("gyroPct", 100), 10, 300));
+    }
+
+    void hintOnce(String key, String english, String russian) {
+        if (prefs().getBoolean(key, false)) return;
+        prefs().edit().putBoolean(key, true).apply();
+        Toast.makeText(this, say(english, russian), Toast.LENGTH_LONG).show();
+    }
+
+    private void showBloomWarning() {
+        if (!bloomWarningPending || !resumed || ended || modal != null) return;
+        bloomWarningPending = false;
+        if (prefs().getBoolean("bloomWarningSeen", false)) return;
+        prefs().edit().putBoolean("bloomWarningSeen", true).apply();
+        showModal(new AlertDialog.Builder(this)
+            .setTitle(say("Bloom", "Ореол"))
+            .setMessage(say("Enabling Bloom causes graphical artifacts.",
+                "Включение настройки «Ореол» приводит к графическим артефактам."))
+            .setPositiveButton(say("OK", "Понятно"), null));
+    }
+
+    private void offerTouchControls() {
+        if (physical == null || !resumed || !frameShown || ended) return;
+        boolean connected = physical.externalControlsAvailable();
+        if (connected != externalControls) {
+            externalControls = connected;
+            touchPromptShown = false;
+            if (touchPrompt != null) touchPrompt.dismiss();
+        }
+        boolean visible = prefs().getBoolean("touchVisible", true);
+        if (visible != connected) { touchPromptShown = false; return; }
+        if (touchPromptShown || modal != null || layoutEditor != null || editorShown) return;
+        touchPromptShown = true;
+        touchPrompt = showModal(new AlertDialog.Builder(this)
+            .setTitle(say("Touch controls", "Сенсорное управление"))
+            .setMessage(connected
+                ? say("A gamepad or a keyboard and mouse is connected. Hide the on-screen controls?",
+                    "Подключён геймпад или клавиатура с мышью. Скрыть экранные кнопки?")
+                : say("No gamepad or keyboard and mouse is connected. Show the on-screen controls?",
+                    "Геймпад и комплект из клавиатуры и мыши не обнаружены. Показать экранные кнопки?"))
+            .setNegativeButton(say("Keep as is", "Оставить"), null)
+            .setPositiveButton(connected ? say("Hide", "Скрыть") : say("Show", "Показать"), (dialog, which) -> {
+                if (connected != physical.externalControlsAvailable()) return;
+                prefs().edit().putBoolean("touchVisible", !connected).apply();
+                controls.reloadSettings();
+                nativePortSync(!connected, displayHz);
+            }));
+    }
+
+    private AlertDialog showModal(AlertDialog.Builder builder) {
+        AlertDialog dialog = builder.create();
+        modal = dialog;
+        controls.release();
+        physical.release();
+        updateGyro();
+        nativePause(true);
+        dialog.setOnDismissListener(ignored -> {
+            if (touchPrompt == dialog) touchPrompt = null;
+            if (modal != dialog) return;
+            modal = null;
+            if (resumed) nativePause(false);
+            hideSystemUi();
+            updateGyro();
+            controls.post(this::offerTouchControls);
+        });
+        dialog.show();
+        return dialog;
+    }
+
+    @Override public boolean pauseOptions() {
+        if (!running() || !nativeInLevel() || !prefs().getBoolean("cheats", false)) return false;
+        if (modal != null) return true;
+        String[] choices = {say("Control settings", "Настройки управления"), say("Cheats", "Читы"),
+            say("Game menu", "Меню игры")};
+        showModal(new AlertDialog.Builder(this)
+            .setTitle(say("Pause", "Пауза"))
+            .setItems(choices, (dialog, choice) -> controls.post(() -> {
+                if (choice == 0) {
+                    nativeControlOptions();
+                    back();
+                }
+                else if (choice == 1) showCheats();
+                else back();
+            }))
+            .setNegativeButton(say("Resume", "Продолжить"), null));
+        return true;
+    }
+
+    private void showCheats() {
+        String[] commands = {
+            say("Full ammo", "Полный боезапас"), say("All weapons", "Всё оружие"),
+            say("Restore health and armour", "Восстановить здоровье и броню"),
+            say("Health, armour and ammo", "Здоровье, броня и боезапас"), say("Invulnerability", "Неуязвимость"),
+            say("Always gib enemies", "Разрывать врагов на части"), say("Weaken enemies", "Ослабить врагов"),
+            say("99,999 gold", "99 999 золота"), say("Haste", "Ускорение"), say("Demon morph", "Превращение в демона"),
+            say("Weapon modifier", "Модификатор оружия"), say("Keep bodies", "Сохранять тела"),
+            say("Keep decals", "Сохранять следы попаданий")
+        };
+        showModal(new AlertDialog.Builder(this)
+            .setTitle(say("Cheats", "Читы"))
+            .setItems(commands, (dialog, command) -> {
+                if (!nativeCheat(command)) Toast.makeText(this,
+                    say("Cheats are available on the first two difficulties in single-player.",
+                        "Читы доступны на первых двух сложностях одиночной игры."), Toast.LENGTH_LONG).show();
+            })
+            .setNegativeButton(say("Close", "Закрыть"), null));
+    }
+
+    /** Back closes the port panels. Otherwise it is the game's Escape, including a movie skip. */
+    @Override public void onBackPressed() {
+        android.util.Log.i("painkiller", "back pressed");
+        if (backDownTime >= 0) return;
+        back();
+    }
+
+    /** Edge swipe the system did not turn into a key. */
+    private void backFromEdge() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (backKeyUptime >= 0 && now - backKeyUptime < 500) return;
+        android.util.Log.i("painkiller", "back edge");
+        back();
+    }
+
+    /** The game takes Back as Escape while it runs; before it started (or after it ended) Back leads to the launcher. */
+    private boolean running() { return started && !ended; }
+
+    private void back() {
+        int action = nativeBackAction(settings != null, controls != null && controls.isEditing(), running());
+        if (action == 1) { dismissSettings(); android.util.Log.i("painkiller", "back closed settings"); return; }
+        if (action == 2) { controls.handleBack(); android.util.Log.i("painkiller", "back closed editor"); return; }
+        if (action == 3) {
+            android.util.Log.i("painkiller", "back escape");
+            nativeKey(27, true);
+            nativeKey(27, false);
+            return;
+        }
+        android.util.Log.i("painkiller", "back before start: launcher");
+        toLauncher();
+    }
+
+    /** Escape of a real keyboard or B/Start of a pad: closes the port's panels first, else the
+     *  game's Escape (a menu, a movie skip). Never leaves for the launcher. */
+    private void physicalEscape(boolean down) {
+        if (down) {
+            int decision = nativeBackAction(settings != null, controls != null && controls.isEditing(), running());
+            escapeConsumed = decision != 3;
+            if (decision == 1) dismissSettings();
+            else if (decision == 2 && controls != null) controls.handleBack();
+            else if (decision == 3) nativeKey(27, true);
+            return;
+        }
+        if (!escapeConsumed && running()) nativeKey(27, false);
+        escapeConsumed = false;
+    }
+
+    private boolean editorTyping() { return editorShown && editor != null && editor.hasFocus(); }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (physical != null && PhysicalInput.isMouse(event) && physical.mouse(event)) return true;
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN))
+            nativeMenuCursor(false);
+        if (editorShown && event.getActionMasked() == MotionEvent.ACTION_UP)
+            editor.postDelayed(this::showEditorKeyboard, 100);
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (physical != null) {
+            if (PhysicalInput.isPadMotion(event) && physical.padMotion(event)) return true;
+            if (PhysicalInput.isMouse(event) && physical.mouse(event)) return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        boolean systemBack = event.getKeyCode() == KeyEvent.KEYCODE_BACK && !PhysicalInput.fromGamepad(event)
+            && (event.getSource() & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE;
+        if (!systemBack) {
+            if (physical != null && physical.key(event, editorTyping())) return true;
+            return super.dispatchKeyEvent(event);
+        }
+        int action = event.getAction();
+        if (action == KeyEvent.ACTION_DOWN) {
+            if (backDownTime != event.getDownTime()) {
+                backDownTime = event.getDownTime();
+                backKeyUptime = android.os.SystemClock.uptimeMillis();
+                android.util.Log.i("painkiller", "back key");
+                int decision = nativeBackAction(settings != null, controls != null && controls.isEditing(), running());
+                backConsumed = decision != 3;
+                backToLauncher = decision == 0;
+                if (decision == 1) dismissSettings();
+                else if (decision == 2 && controls != null) controls.handleBack();
+            }
+            if (!backConsumed && running()) nativeKey(27, true);
+            return true;
+        }
+        if (action == KeyEvent.ACTION_UP && backDownTime == event.getDownTime()) {
+            if (!backConsumed && running()) nativeKey(27, false);
+            boolean leave = backToLauncher && !event.isCanceled();
+            backDownTime = -1;
+            backConsumed = false;
+            backToLauncher = false;
+            if (leave) {
+                android.util.Log.i("painkiller", "back key before start: launcher");
+                toLauncher();
+            }
+            return true;
+        }
+        return true;
+    }
+
+    private void requestAudioFocus() {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio == null || audioFocus != null) return;
+        AudioAttributes attributes = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
+        audioFocus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attributes)
+            .setOnAudioFocusChangeListener(audioFocusListener)
+            .build();
+        int result = audio.requestAudioFocus(audioFocus);
+        android.util.Log.i("painkiller", "audio focus " + result);
+    }
+
+    private void abandonAudioFocus() {
+        if (audioFocus == null) return;
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio != null) audio.abandonAudioFocusRequest(audioFocus);
+        audioFocus = null;
+    }
+
+    private void startGame() {
+        if (started || ended || width < 8 || height < 8 || width < height) return;
+        /* The launcher asks for access to all files and checks the game files before Play; a start
+           from elsewhere (a tool, a stale task) is still refused here, in the launcher's words. */
+        File game = gameFolder();
+        if (!storageGranted()) {
+            refuse(String.format(say("Painkiller needs access to all files to read %s. Allow it in the launcher.",
+                "Painkiller нужен доступ ко всем файлам, чтобы читать %s. Разрешите его в лаунчере."), game));
+            return;
+        }
+        String mounted = android.system.Os.getenv("PORT_MOUNT_GAME");
+        if ((mounted == null || mounted.isEmpty()) && (!exists(game, "Bin/Painkiller.exe") || !exists(game, "Data"))) {
+            refuse(String.format(say("Painkiller files not found in %s. Choose the game folder in the launcher.",
+                "Файлы Painkiller не найдены в %s. Выберите папку игры в лаунчере."), game));
+            return;
+        }
+        if (!displayApplied) {
+            displayApplied = true;
+            applyDisplay();
+            controls.postDelayed(boot, 50);
+            return;
+        }
+        File userdata = new File(userdataDir());
+        // A selected game folder can be anywhere; the separate save folder may not exist yet.
+        if (!userdata.isDirectory() && !userdata.mkdirs() && !userdata.isDirectory()) {
+            refuse(String.format(say("Could not create the Painkiller save and log folder: %s.",
+                "Не удалось создать папку сохранений и журнала Painkiller: %s."), userdata));
+            return;
+        }
+        if (!fixesChecked) {
+            fixesChecked = true;
+            final boolean fixes = launcherFlag("fixes", true), gameplay = launcherFlag("fixes_gameplay", false);
+            fixesFound = FixPack.present(this);
+            android.util.Log.i("painkiller", "fix compilation: " + FixPack.choice(fixes, gameplay) + " carried=" + fixesFound);
+            if (fixesFound && (fixes || gameplay)) {
+                if (status != null) {
+                    status.setText(say("Preparing Randomguy7's Fix Compilation...", "Подготовка Fix Compilation от Randomguy7..."));
+                    status.setVisibility(View.VISIBLE);
+                    status.bringToFront();
+                }
+                new Thread(() -> {
+                    File layer = null;
+                    try {
+                        layer = FixPack.prepare(this, fixes, gameplay);
+                    } catch (java.io.IOException | RuntimeException e) {
+                        android.util.Log.w("painkiller", "fix compilation: " + e);
+                    }
+                    final File ready = layer;
+                    runOnUiThread(() -> {
+                        fixesLayer = ready;
+                        fixesChoice = ready != null ? FixPack.choice(fixes, gameplay) : "";
+                        android.util.Log.i("painkiller", "fix compilation layer " + ready);
+                        if (status != null) status.setVisibility(View.GONE);
+                        startGame();
+                    });
+                }, "FixPack").start();
+                return;
+            }
+        }
+        try {
+            android.system.Os.setenv("PK_MODS", fixesLayer != null ? fixesLayer.getAbsolutePath() : "", true);
+        } catch (android.system.ErrnoException e) {
+            android.util.Log.w("painkiller", "PK_MODS: " + e);
+        }
+        reportPreviousExit();
+        SharedPreferences prefs = prefs();
+        int render = clamp(prefs.getInt("renderScale", 100), 25, 100);
+        int ui = clamp(prefs.getInt("uiPercent", 100), 100, 150);
+        int[] logical = PortDisplay.logical(width, height, ui);
+        if (launch != null) launch.starting();
+        android.util.Log.i("painkiller", "start game=" + game + " renderer=" + (launch != null ? launch.renderer() : null));
+        nativePortValues(portValues());
+        int rc = nativeStart(game.getAbsolutePath(), imagesDir(), userdata.getAbsolutePath(),
+            getAssets(), false, render, logical[0], logical[1],
+            prefs.getBoolean("fsrWorld", false), prefs.getBoolean("fsrUi", false));
+        if (rc != 0) {
+            refuse(String.format(Locale.ROOT, say("Could not start the game: error %d.", "Не удалось запустить игру: ошибка %d."), rc));
+            return;
+        }
+        started = true;
+        if (status != null) status.setVisibility(View.GONE);
+        controls.post(statusPoll);
+        maybeHelp();
+    }
+
+    /** The launcher's game folder (Bin and Data of the installed game); the port's default without it. */
+    private File gameFolder() {
+        File folder = launch != null ? launch.folder("game") : null;
+        return folder != null ? folder : new File("/sdcard/Painkiller/game");
+    }
+
+    /** A path below a folder, matched without regard to case as the native file layer matches it. */
+    private static boolean exists(File root, String relative) {
+        File at = root;
+        for (String name : relative.split("/")) {
+            File exact = new File(at, name);
+            if (exact.exists()) { at = exact; continue; }
+            String[] names = at.list();
+            File found = null;
+            if (names != null) for (String each : names) if (each.equalsIgnoreCase(name)) { found = new File(at, each); break; }
+            if (found == null) return false;
+            at = found;
+        }
+        return true;
+    }
+
+    /** Tools may still pass a folder of prepared PE images (extra "images"); the port otherwise makes them
+     *  from the game's Bin at load time (android/host/pe_images.c). */
+    private String imagesDir() {
+        String extra = getIntent() == null ? null : getIntent().getStringExtra("images");
+        if (extra == null || extra.isEmpty()) return "";
+        File folder = new File(extra);
+        if (folder.isAbsolute() && new File(folder, "Painkiller.exe").isFile()) return folder.getAbsolutePath();
+        android.util.Log.w("painkiller", "ignoring images " + extra + ": no Painkiller.exe there");
+        return "";
+    }
+
+    /** Default stays userdata. A QA extra is a single path segment and does not move the default. */
+    private String userdataDir() {
+        String extra = getIntent() == null ? null : getIntent().getStringExtra("userdata");
+        if (extra != null && extra.matches("[A-Za-z0-9_-]{1,32}")) return "/sdcard/Painkiller/" + extra;
+        return "/sdcard/Painkiller/userdata";
+    }
+
+    private boolean storageGranted() {
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void reportPreviousExit() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (manager == null) return;
+        List<ApplicationExitInfo> exits = manager.getHistoricalProcessExitReasons(getPackageName(), 0, 1);
+        if (!exits.isEmpty()) nativePreviousExit(exits.get(0).getReason());
+    }
+
+    private void applyDisplay() {
+        Display display = getWindowManager().getDefaultDisplay();
+        Display.Mode[] modes = display.getSupportedModes();
+        Display.Mode current = display.getMode();
+        displayHz = current.getRefreshRate();
+        java.util.TreeSet<Float> rates = new java.util.TreeSet<>();
+        rates.add(displayHz);
+        for (Display.Mode mode : modes) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth() && mode.getPhysicalHeight() == current.getPhysicalHeight())
+                rates.add(mode.getRefreshRate());
+        }
+        float[] hz = new float[rates.size()];
+        int index = 0;
+        for (float rate : rates) hz[index++] = rate;
+        nativeDisplayRates(hz, displayHz);
+        SharedPreferences p = prefs();
+        float savedCap = p.getFloat("fpsCap", -1f);
+        int legacy = p.getInt("fpsIndex", -1);
+        int[] migrated = new int[1];
+        float cap = nativeResolveCap(savedCap, legacy, displayHz, migrated);
+        // Apply the 60 FPS default once to profiles that previously ran uncapped.
+        boolean default60Applied = p.getBoolean("fpsDefault60Applied", false);
+        if (!default60Applied && cap >= 999.5f) cap = 60f;
+        if (!default60Applied || cap != savedCap || p.contains("refreshHz") || p.contains("fpsIndex"))
+            p.edit().putFloat("fpsCap", cap).putBoolean("fpsDefault60Applied", true)
+                .remove("fpsIndex").remove("refreshHz").apply();
+        nativeConfigure(cap);
+        if (started) nativePortSync(p.getBoolean("touchVisible", true), displayHz);
+    }
+
+    private void maybeHelp() {
+        if (prefs().getBoolean("gestureHelpShown", false) || controls == null) return;
+        prefs().edit().putBoolean("gestureHelpShown", true).commit();
+        TextView help = label("Касание — курсор и щелчок. Сдвиг — обзор. Жест от края остаётся «Назад» внутри игры.");
+        help.setBackgroundColor(0xE0141820);
+        help.setPadding(dp(12), dp(8), dp(12), dp(8));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2);
+        params.gravity = Gravity.TOP;
+        params.topMargin = dp(28);
+        params.leftMargin = dp(16);
+        params.rightMargin = dp(16);
+        FrameLayout frame = (FrameLayout) controls.getParent();
+        frame.addView(help, params);
+        controls.postDelayed(() -> frame.removeView(help), 8000);
+    }
+
+    private void attachEditor(FrameLayout frame) {
+        editor = new EditText(this) {
+            @Override public InputConnection onCreateInputConnection(EditorInfo info) {
+                InputConnection connection = super.onCreateInputConnection(info);
+                if (connection == null) return null;
+                return new InputConnectionWrapper(connection, false) {
+                    @Override public boolean deleteSurroundingText(int before, int after) {
+                        if (editor.length() != 0) return super.deleteSurroundingText(before, after);
+                        for (int i = 0; i < Math.min(32, before); ++i) nativeDelete();
+                        for (int i = 0; i < Math.min(32, after); ++i) nativeText("\u007F");
+                        return true;
+                    }
+                    @Override public boolean deleteSurroundingTextInCodePoints(int before, int after) {
+                        if (editor.length() != 0) return super.deleteSurroundingTextInCodePoints(before, after);
+                        return deleteSurroundingText(before, after);
+                    }
+                };
+            }
+        };
+        editor.setAlpha(0f);
+        editor.setBackgroundColor(Color.TRANSPARENT);
+        editor.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_ACTION_DONE);
+        editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD |
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        editor.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (editorMute || s == null || !editorShown) return;
+                for (int i = 0; i < before; ++i) nativeDelete();
+                if (count > 0) nativeText(s.subSequence(start, start + count).toString());
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        editor.setOnKeyListener((view, key, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (key == KeyEvent.KEYCODE_DEL && editor.length() == 0) { nativeDelete(); return true; }
+            if (key == KeyEvent.KEYCODE_ENTER) { nativeText("\n"); return true; }
+            return false;
+        });
+        editor.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) { nativeTextEditorClose(); return true; }
+            return false;
+        });
+        frame.addView(editor, new FrameLayout.LayoutParams(1, 1));
+        editor.setVisibility(View.INVISIBLE);
+    }
+
+    private void pollEditor() {
+        if (!started || editor == null) return;
+        long target = nativeTextEditorTarget();
+        if (target == editorTarget) return;
+        editorTarget = target;
+        editorShown = target != 0;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (editorShown) {
+            int kind = (int)(target >>> 32);
+            int inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            if (kind == 2) inputType |= InputType.TYPE_TEXT_VARIATION_PASSWORD;
+            else if (kind == 3) inputType = InputType.TYPE_CLASS_NUMBER;
+            editorMute = true;
+            editor.setText("");
+            editor.setRawInputType(inputType);
+            editorMute = false;
+            editor.setVisibility(View.VISIBLE);
+            editor.requestFocus();
+            if (imm != null) imm.restartInput(editor);
+            editor.post(this::showEditorKeyboard);
+        } else {
+            if (imm != null) imm.hideSoftInputFromWindow(editor.getWindowToken(), 0);
+            editor.clearFocus();
+            editor.setVisibility(View.INVISIBLE);
+        }
+    }
+
+    private void showEditorKeyboard() {
+        if (!editorShown || !resumed || nativeTextEditorTarget() != editorTarget || !editor.hasFocus()) return;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    /** GameControls.Host: the layout editor's tools over the controls' preview (the UT3 port's editor). */
+    @Override public void showLayoutEditor(GameControls view) {
+        closeLayoutEditor();
+        dismissSettings();
+        layoutEditor = new TouchLayoutEditor(this, view);
+        int width = Math.min(root.getWidth(), Math.round(330 * getResources().getDisplayMetrics().density));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        root.addView(layoutEditor, params);
+    }
+    @Override public void refreshLayoutEditor() { if (layoutEditor != null) layoutEditor.refresh(); }
+    @Override public void closeLayoutEditor() {
+        if (layoutEditor != null) { root.removeView(layoutEditor); layoutEditor = null; }
+    }
+
+    private void dismissSettings() {
+        if (settings == null) return;
+        View panel = (View) settings.getTag();
+        FrameLayout frame = (FrameLayout) controls.getParent();
+        frame.removeView(settings);
+        if (panel != null) frame.removeView(panel);
+        settings = null;
+    }
+
+    /** The values the Android page shows, in its integer units. */
+    /** A bool option of the launcher's card (port.json options[]). */
+    private boolean launcherFlag(String key, boolean otherwise) {
+        String value = null;
+        try {
+            value = org.painkiller.port.launcher.Launch.option(this, key);
+        } catch (RuntimeException e) {
+            android.util.Log.w("painkiller", "option " + key + ": " + e);
+        }
+        if (value == null || value.isEmpty()) return otherwise;
+        return "1".equals(value) || "true".equalsIgnoreCase(value);
+    }
+
+    private String portValues() {
+        SharedPreferences p = prefs();
+        StringBuilder out = new StringBuilder();
+        out.append("fixesFound=").append(fixesFound ? 1 : 0).append('\n');
+        out.append("fixes=").append(fixesChoice.contains("fixes") ? 1 : 0).append('\n');
+        out.append("fixesGameplay=").append(fixesChoice.contains("gameplay") ? 1 : 0).append('\n');
+        out.append("renderScale=").append(clamp(p.getInt("renderScale", 100), 25, 100)).append('\n');
+        out.append("uiPercent=").append(clamp(p.getInt("uiPercent", 100), 100, 150)).append('\n');
+        out.append("fsrWorld=").append(p.getBoolean("fsrWorld", false) ? 1 : 0).append('\n');
+        out.append("fsrUi=").append(p.getBoolean("fsrUi", false) ? 1 : 0).append('\n');
+        out.append("fpsCap=").append(Math.round(p.getFloat("fpsCap", 60f))).append('\n');
+        out.append("displayHz=").append(displayHz).append('\n');
+        out.append("displayWidth=").append(width).append('\n');
+        out.append("displayHeight=").append(height).append('\n');
+        out.append("playerFov=").append(p.getInt("playerFov", 0)).append('\n');
+        out.append("weaponFov=").append(p.getInt("weaponFov", 0)).append('\n');
+        out.append("hudScale=").append(p.getInt("hudScale", 100)).append('\n');
+        out.append("gyroMode=").append(p.getInt("gyroMode", 0)).append('\n');
+        out.append("gyroPct=").append(p.getInt("gyroPct", 100)).append('\n');
+        out.append("cheats=").append(p.getBoolean("cheats", false) ? 1 : 0).append('\n');
+        out.append("touchVisible=").append(p.getBoolean("touchVisible", true) ? 1 : 0).append('\n');
+        out.append("touchLeft=").append(p.getBoolean("touchLeft", false) ? 1 : 0).append('\n');
+        out.append("touchLookPct=").append(GameControls.lookPercent(p)).append('\n');
+        out.append("touchOpacityPct=").append(Math.round(clamp(p.getFloat("touchOpacity", .65f), .2f, 1f) * 100)).append('\n');
+        out.append("touchScalePct=").append(Math.round(clamp(p.getFloat("touchScale", 1f), .65f, 1.6f) * 100)).append('\n');
+        out.append("touchInvertY=").append(p.getBoolean("touchInvertY", false) ? 1 : 0).append('\n');
+        out.append("touchStaticStick=").append(p.getBoolean("touchStaticStick", false) ? 1 : 0).append('\n');
+        out.append("touchAcceleration=").append(p.getBoolean("touchAcceleration", true) ? 1 : 0).append('\n');
+        out.append("weaponTap=").append(p.getInt("weaponTap", 1)).append('\n');
+        out.append("weaponWheel=").append(p.getBoolean("weaponWheel", true) ? 1 : 0).append('\n');
+        out.append("weaponSwipe=").append(p.getBoolean("weaponSwipe", true) ? 1 : 0).append('\n');
+        out.append("weaponButtons=").append(p.getBoolean("weaponButtons", true) ? 1 : 0).append('\n');
+        return out.toString();
+    }
+
+    /** The page's answer: settings in its units, then commands. */
+    private void applyPortReply(String reply) {
+        SharedPreferences p = prefs();
+        SharedPreferences.Editor e = p.edit();
+        boolean touch = false, pace = false, bloomWarning = false;
+        java.util.List<String> commands = new java.util.ArrayList<>();
+        for (String line : reply.split("\n")) {
+            if (line.startsWith("!")) { commands.add(line.substring(1)); continue; }
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String key = line.substring(0, eq);
+            int value;
+            try { value = Integer.parseInt(line.substring(eq + 1).trim()); } catch (NumberFormatException bad) { continue; }
+            switch (key) {
+            case "bloomWarning": bloomWarning = value != 0; break;
+            case "renderScale": e.putInt("renderScale", clamp(value, 25, 100)); break;
+            case "uiPercent": e.putInt("uiPercent", clamp(value, 100, 150)); break;
+            case "fsrWorld": e.putBoolean("fsrWorld", value != 0); break;
+            case "fsrUi": e.putBoolean("fsrUi", value != 0); break;
+            case "fpsCap":
+                if (value == -2 || value == -3 || (value >= 0 && value <= 1000)) {
+                    e.putFloat("fpsCap", value).remove("fpsIndex");
+                    pace = true;
+                }
+                break;
+            case "playerFov": e.putInt("playerFov", value == 0 ? 0 : clamp(value, 60, 130)); break;
+            case "weaponFov": e.putInt("weaponFov", value == 0 ? 0 : clamp(value, 45, 130)); break;
+            case "hudScale": e.putInt("hudScale", clamp(value, 50, 200)); touch = true; break;
+            case "gyroMode": e.putInt("gyroMode", clamp(value, 0, 4)); break;
+            case "gyroPct": e.putInt("gyroPct", clamp(value, 10, 300)); break;
+            case "cheats": e.putBoolean("cheats", value != 0); break;
+            case "touchVisible": e.putBoolean("touchVisible", value != 0); touch = true; break;
+            case "touchLeft": e.putBoolean("touchLeft", value != 0); touch = true; break;
+            case "touchLookPct": e.putInt("touchLookPct", clamp(value, 20, 300)).remove("touchLook"); touch = true; break;
+            case "touchOpacityPct": e.putFloat("touchOpacity", clamp(value, 20, 100) / 100f); touch = true; break;
+            case "touchScalePct": e.putFloat("touchScale", clamp(value, 65, 160) / 100f); touch = true; break;
+            case "touchInvertY": e.putBoolean("touchInvertY", value != 0); touch = true; break;
+            case "touchStaticStick": e.putBoolean("touchStaticStick", value != 0); touch = true; break;
+            case "touchAcceleration": e.putBoolean("touchAcceleration", value != 0); touch = true; break;
+            case "weaponTap": e.putInt(key, clamp(value, 0, 2)); touch = true; break;
+            case "weaponWheel": case "weaponSwipe": case "weaponButtons":
+                e.putBoolean(key, value != 0); touch = true; break;
+            default: break;
+            }
+        }
+        e.commit();
+        bloomWarningPending |= bloomWarning;
+        showBloomWarning();
+        if (touch && controls != null) controls.reloadSettings();
+        if (pace) nativeConfigure(p.getFloat("fpsCap", 60f));
+        updateGyro();
+        if (touch) offerTouchControls();
+        if (p.getBoolean("cheats", false)) hintOnce("cheatsHintSeen",
+            "In a single-player level, press Pause and choose Cheats.",
+            "В одиночном уровне нажмите «Паузу» и выберите «Читы».");
+        nativePortValues(portValues());
+        for (String command : commands) {
+            android.util.Log.i("painkiller", "options page: " + command);
+            if (command.equals("edit_layout") && controls != null) controls.editLayout();
+            else if (command.equals("restart")) restart();
+        }
+    }
+
+    private void restart() {
+        /* The launcher (its own process) starts the game again in a fresh one, as its Play button
+           would: an alarm's pending intent may not start an activity from the background (Android 15
+           blocks it for this target SDK), and the package's launch intent is the launcher now. */
+        if (launch != null) {
+            android.util.Log.i("painkiller", "restart through the launcher");
+            Launch.openLauncher(this, launch.distribution(), true);
+            finish();
+            android.os.Process.killProcess(android.os.Process.myPid());
+            return;
+        }
+        Intent again = new Intent(getIntent()).setClass(this, GameActivity.class);
+        again.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        PendingIntent pending = PendingIntent.getActivity(this, 0, again,
+            PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+        AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (alarms != null) alarms.set(AlarmManager.RTC, System.currentTimeMillis() + 400, pending);
+        finishAffinity();
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    private TextView label(String value) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextColor(0xFFF8F1E3);
+        view.setTextSize(14);
+        view.setPadding(0, dp(6), 0, dp(2));
+        return view;
+    }
+
+    private SeekBar seek(int min, int max, int progress) {
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max - min);
+        bar.setProgress(Math.max(0, Math.min(max - min, progress)));
+        return bar;
+    }
+
+    private CheckBox check(String caption, boolean value) {
+        CheckBox box = new CheckBox(this);
+        box.setText(caption);
+        box.setTextColor(0xFFF8F1E3);
+        box.setChecked(value);
+        return box;
+    }
+
+    private Button button(String caption, Runnable action) {
+        Button button = new Button(this);
+        button.setText(caption);
+        button.setAllCaps(false);
+        button.setOnClickListener(v -> action.run());
+        return button;
+    }
+
+    private LinearLayout.LayoutParams weight() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        params.leftMargin = dp(4);
+        params.rightMargin = dp(4);
+        return params;
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private static int clamp(int value, int min, int max) { return Math.max(min, Math.min(max, value)); }
+    private static float clamp(float value, float min, float max) { return Math.max(min, Math.min(max, value)); }
+
+    @Override public boolean onTouchEvent(MotionEvent event) { return true; }
+}

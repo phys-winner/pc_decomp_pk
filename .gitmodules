@@ -1,0 +1,21 @@
+[submodule "reference/pcrecomp"]
+	path = reference/pcrecomp
+	url = https://github.com/sp00nznet/pcrecomp.git
+[submodule "reference/mojoshader"]
+	path = reference/mojoshader
+	url = https://github.com/icculus/mojoshader.git
+[submodule "reference/astcenc"]
+	path = reference/astcenc
+	url = https://github.com/ARM-software/astc-encoder.git
+[submodule "reference/etcpak"]
+	path = reference/etcpak
+	url = https://github.com/wolfpld/etcpak.git
+[submodule "reference/fsr1"]
+	path = reference/fsr1
+	url = https://github.com/GPUOpen-Effects/FidelityFX-FSR.git
+[submodule "reference/minimp3"]
+	path = reference/minimp3
+	url = https://github.com/lieff/minimp3.git
+[submodule "reference/dlmalloc"]
+	path = reference/dlmalloc
+	url = https://github.com/aradzie/dlmalloc.git

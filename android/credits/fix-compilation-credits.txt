@@ -1,0 +1,29 @@
+Randomguy7's Painkiller Fix Compilation v4.4
+https://www.moddb.com/mods/randomguy7s-fix-compilation
+
+The Painkiller Android port carries the files of this compilation that it uses. Two
+launcher options choose what the game reads:
+
+- "Fix Compilation: fixes" (on by default): self-contained fixes from the unofficial
+  patch 1.65 that leave the balance as it is. They cover crash guards (CAiBrain,
+  HellAngel_V3), monster states after freezing and spawning, the flamethrower's
+  pickup sound, the texts of all languages, the Giant model without the stray ray,
+  the correct big image of the Rebirth card, and menu music paused during the videos.
+- "Fix Compilation: balance and gameplay" (off by default): every script and level
+  file that the unofficial patch 1.65 changes or adds.
+
+The port does not take the compilation's widescreen HUD (by Peppins) or frame limiter
+(by atom0s); it has its own versions. It also leaves out the Windows programs and the
+packs whose content matches the game (Items, Scripts, Shaders).
+
+Credits, as given in the compilation's readme files:
+
+- Compilation: Randomguy7; pack by Peppins.
+- Unofficial patch 1.65 for Painkiller and Battle out of Hell: Painkiller-Ivan, with
+  fixes by Sviatoslav, Havcom, TranZit, doogoesgoober4, Astaroth, dilettante,
+  BlooDFloweR, lacent, Crazy, Jourgensen and Kalme.
+- Unofficial patch 1.66 notes (Dark Soul and time bonus card fixes).
+- Frame rate limit fix: atom0s.
+
+Painkiller is a trademark of its owners. The compilation's authors are not affiliated
+with this port.

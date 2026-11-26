@@ -1,0 +1,20 @@
+{
+  "note": "adrenotools 8fae8ce (helper and hooks built from source with NDK 27.2 for android-30; the same five files The Sims 2 and The Void pin), Mesa Turnip 26.0.0 R8 (K11MCH1 AdrenoToolsDrivers v26.0.0-rc08, vulkan.ad07xx.so, asset e634db0f...; the binary UT3 and BioShock ship as libut3_turnip.so) as libpk_turnip.so, PanVK from the shared reference ../launcher/drivers/panvk (MANIFEST.json: mali-panvk 58f2c55854 with panvk-r10.patch 74ae56c6..., minimum API 30 for C11 threads; superset of the earlier 6e85bc6f...), libc++_shared of NDK 27.2.12479018. The Turnip community build carries no complete licence manifest (turnip-mesa.txt is Mesa's MIT notice).",
+  "libraries": {
+    "libadrenotools.so": "48b5306c651eb9be7c2ff264fc0b5abd8fda5c10dbe415946f2a1d11230e8181",
+    "libc++_shared.so": "f9992c4ba6b7c5a716e3a202fceb1ce029d6a2b0605838ac6b3219f489dd7970",
+    "libfile_redirect_hook.so": "bf2f3ae26e991bb22f75956b53e96a603d6e1bfbdafe4868c9e16526ceccadbf",
+    "libgsl_alloc_hook.so": "451a5ffbb90b21738deb7216d677639f5e6c53e481c94aaa076ac8e5064f0d3d",
+    "libhook_impl.so": "68d1ba47a9ee1477a916d7856b95116b3c55645afe590f33c61b7dfe608c8b46",
+    "libmain_hook.so": "c30c77db8bbe74ee110bb4b83ed2aba676ac11247e36d8e16a58d84f2d9dd97b",
+    "libpk_turnip.so": "fdd378520022f88b0363dd1f77f6989332730271712621523075fe4eb4de2a09",
+    "libvulkan_panfrost.so": "04bde80d79916b6934fda15cc2aeb0a59e2a395a4eb564f3a7dece35d5e54492"
+  },
+  "licenses": {
+    "adrenotools.txt": "25adc710d81a37eb90a453aec3217eda016407ff4cf9616356ec1d9a10b36098",
+    "libcxx-ndk.txt": "f96f763beb66a7ba7a667647fc64c0226ace875e590c831fdd9579ec1c1d91e1",
+    "linkernsbypass.txt": "25adc710d81a37eb90a453aec3217eda016407ff4cf9616356ec1d9a10b36098",
+    "PanVK-JimVulkan-NOTICE.txt": "a0dda6f48f48df50c29d07e1f4721b42a6ed861010efe51296c488465179d6ac",
+    "turnip-mesa.txt": "99b28b946c1d4fd3470f6f10f072c91eb9f547abdc178f21c375eb94b8ce556f"
+  }
+}

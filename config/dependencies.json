@@ -1,0 +1,603 @@
+{
+  "pcrecomp": {
+    "url": "https://github.com/sp00nznet/pcrecomp.git",
+    "revision": "904ac3129d0c9d05efbeec19a1dce6abbe7f5d26",
+    "files": {
+      "LICENSE": {
+        "source": "LICENSE",
+        "sha256": "531e3081e3f5420e64ee32ab9b58b208213bda4c2b9338e1ac13692d37167c60"
+      },
+      "tools/__init__.py": {
+        "source": "tools/__init__.py",
+        "sha256": "9d6605995b16ead50e68741ff078c0c7b60f28dede5d6e0b53cf026d1e906f2c"
+      },
+      "tools/disasm/__init__.py": {
+        "source": "tools/disasm/__init__.py",
+        "sha256": "494e96fa1bd74a18e1bfeaf74b5763c971027cee61ef3f8a01d3e1ec01d6598d"
+      },
+      "tools/disasm/analyze.py": {
+        "source": "tools/disasm/analyze.py",
+        "sha256": "fe9336c69acde2a0988ba9f0e93137c059c157091d306761c15abeec91caaec2"
+      },
+      "tools/disasm/callgraph.py": {
+        "source": "tools/disasm/callgraph.py",
+        "sha256": "dc1a0ebb6d4a6c447799e1998e0744537a67ac94f81fa0a3240b0e2277069f5d"
+      },
+      "tools/disasm/decode16.py": {
+        "source": "tools/disasm/decode16.py",
+        "sha256": "6609467bfdaf7b67f820a9316786bcd6233734317a5faf747262790d7728a52e"
+      },
+      "tools/disasm/disasm32.py": {
+        "source": "tools/disasm/disasm32.py",
+        "sha256": "a61dc9a255582adf677cb53d0612600efa45789d630af4a7b37533050a42d787"
+      },
+      "tools/disasm/fpu_decode.py": {
+        "source": "tools/disasm/fpu_decode.py",
+        "sha256": "8faceb9f46ba9ca10d836014427c725bc056f59d412555f2b65865519c41689d"
+      },
+      "tools/disasm/largemodel16.py": {
+        "source": "tools/disasm/largemodel16.py",
+        "sha256": "63e494d2d821b6361a734df766ae6f80ce0f7147e7fdec953ad2d11876d4e719"
+      },
+      "tools/disasm/score_recovery.py": {
+        "source": "tools/disasm/score_recovery.py",
+        "sha256": "17dbf4425e9aaa7a752ce8f2d010980b40b41d4af7d243c89e3823b3b82fd9eb"
+      },
+      "tools/disasm/seed_from_log.py": {
+        "source": "tools/disasm/seed_from_log.py",
+        "sha256": "03f2795c43b913ad26d07b759d874384cc70b81f2cffa974d6effab4f42b047b"
+      },
+      "tools/lift/__init__.py": {
+        "source": "tools/lift/__init__.py",
+        "sha256": "9c6ec1a46b475b2b3540a61486f978b52f37847dac89d437daa0bf1c0e811f7b"
+      },
+      "tools/lift/difftest.py": {
+        "source": "tools/lift/difftest.py",
+        "sha256": "0a3c9f09304fda861b9cb468920e77b3ee91dd8e7b8c51d94a1307ae3c657e55"
+      },
+      "tools/lift/difftest16.py": {
+        "source": "tools/lift/difftest16.py",
+        "sha256": "b22a6b709cbb308a00484477dc6d251d8f9b9b8cef9b28be601bdd20f46231fb"
+      },
+      "tools/lift/difftest64.asm": {
+        "source": "tools/lift/difftest64.asm",
+        "sha256": "e72b1cdc23a31d28f1828d942d3db4ed73bec487447e8687920f750fcbd5b224"
+      },
+      "tools/lift/difftest64.py": {
+        "source": "tools/lift/difftest64.py",
+        "sha256": "0496b918ad63337d31de40ea4c3cbde6f0043e98369a203383bb3b39b6a79423"
+      },
+      "tools/lift/eh32.py": {
+        "source": "tools/lift/eh32.py",
+        "sha256": "94824fa5fad85a0f5b7f314706f9ac6badf310fd1939ba2c2fe7b1dc36591dc0"
+      },
+      "tools/lift/generate.py": {
+        "source": "tools/lift/generate.py",
+        "sha256": "9d4b36b87536aaf8a08807e8df414d551a7914bf20c91afcc929eb128cc23048"
+      },
+      "tools/lift/generate64.py": {
+        "source": "tools/lift/generate64.py",
+        "sha256": "b1ff6a9b0e03964fde6736961af316d010b1cc5a412a3cf07ba68ab2d7297a53"
+      },
+      "tools/lift/lift16.py": {
+        "source": "tools/lift/lift16.py",
+        "sha256": "7d70cd237bb6183db9e43875e17fbe6edf4642a3e4d4cc6f0a2c0b5a4f23b75c"
+      },
+      "tools/lift/lift32.py": {
+        "source": "tools/lift/lift32.py",
+        "sha256": "26696a8782e0681f655a7828eff1bbdae820d725db82da734b93f5c2e43a5d08"
+      },
+      "tools/lift/lift32_cpu.py": {
+        "source": "tools/lift/lift32_cpu.py",
+        "sha256": "45a292abe090aea4d67db1a0e84bb0bb78a4921f9a0d4334bf81107bb2f4a5f0"
+      },
+      "tools/lift/lift32_sse.py": {
+        "source": "tools/lift/lift32_sse.py",
+        "sha256": "8b119f88689d3c518616ac696c959964449ee1cb776bca0393d193ab943069f1"
+      },
+      "tools/lift/lift64_cpu.py": {
+        "source": "tools/lift/lift64_cpu.py",
+        "sha256": "7e031029c0e774751ebea742f3a48abb51247a9c1556550a4f6249cb539b14b7"
+      },
+      "tools/lift/name_lift.py": {
+        "source": "tools/lift/name_lift.py",
+        "sha256": "38f7d3d894a0d1a00f886fd1edf39c9c9ea0db8aa8d84f6c1ecf70c0e8061d20"
+      },
+      "tools/lift/ne_lift.py": {
+        "source": "tools/lift/ne_lift.py",
+        "sha256": "7368721dedacebb46900705c68cfc5d66fb0d8f5f6e3870d9cec01bbc309885e"
+      },
+      "tools/lift/recover.py": {
+        "source": "tools/lift/recover.py",
+        "sha256": "1d5116c7514857dd0cc0575a464e8960d6b2f8e0f7e99f7f8d1b74d0759b3687"
+      },
+      "tools/lift/sse_selftest.py": {
+        "source": "tools/lift/sse_selftest.py",
+        "sha256": "883814e4e2bc93d778661fd7efc0c81f7b296686d949f19493ad373568fab4ff"
+      },
+      "tools/lift/test_addr32_16.py": {
+        "source": "tools/lift/test_addr32_16.py",
+        "sha256": "5a03ceece41cfa55def9698e8dacfc70e2fe11cb50a2745634423dc3f8d43b8f"
+      },
+      "tools/lift/test_bswap.py": {
+        "source": "tools/lift/test_bswap.py",
+        "sha256": "f869cce02b0347cd17dd0465e929e6b5756681a2fccd7b812d62f7a823c7c9d6"
+      },
+      "tools/lift/test_computed_ret.py": {
+        "source": "tools/lift/test_computed_ret.py",
+        "sha256": "21939d84cc793e9a148ff6f357ab8fc258dac5f09ea2a28122c7102c83cd048c"
+      },
+      "tools/lift/test_dos_hooks.py": {
+        "source": "tools/lift/test_dos_hooks.py",
+        "sha256": "f157cfb788623af6027d2333f1ff491e3aad011a2a093303a62c057e97da999b"
+      },
+      "tools/lift/test_fpu_operands.py": {
+        "source": "tools/lift/test_fpu_operands.py",
+        "sha256": "b80a1f2798b8211e45c216fa12760b34d96c882e1180be2ce0046cb0cbb6261e"
+      },
+      "tools/lift/test_lift16_div.py": {
+        "source": "tools/lift/test_lift16_div.py",
+        "sha256": "41e9af733235fc3e85b0e0d40d677600fe01a6ff26f48e08242b4e1a1a1e175e"
+      },
+      "tools/lift/test_loopcc.py": {
+        "source": "tools/lift/test_loopcc.py",
+        "sha256": "cc616e9f7910e77e7c334f06e46bca5ea95bcd534a5a627f754948febbf1031d"
+      },
+      "tools/lift/test_nontemporal.py": {
+        "source": "tools/lift/test_nontemporal.py",
+        "sha256": "65770856eb77263fc122c979409dc45d192db7ea466c216a65660adfed5f41dd"
+      },
+      "tools/lift/test_repz_ret.py": {
+        "source": "tools/lift/test_repz_ret.py",
+        "sha256": "9f40f40f7897d43555f367c8d7cb22b1a437ad5a39da94183e5cfd03efe36c30"
+      },
+      "tools/lift/test_sar_narrow.py": {
+        "source": "tools/lift/test_sar_narrow.py",
+        "sha256": "a41593a378c81ccfe046495bff366f46f8f5ccdff2fccd520d0d36496198becc"
+      },
+      "tools/lift/translator.py": {
+        "source": "tools/lift/translator.py",
+        "sha256": "28b208d228ca8f6d8c71fe2b0775023052d8da7397de8263365511e6364c9043"
+      },
+      "tools/pe/__init__.py": {
+        "source": "tools/pe/__init__.py",
+        "sha256": "ef37e44e0ad36b512aceab3721ee1e322e06dbffbc7aa111d13c88c40c179ee4"
+      },
+      "tools/pe/analyze_sections.py": {
+        "source": "tools/pe/analyze_sections.py",
+        "sha256": "ec2d322465f3b5b05df58d5f75e90e7d5be6f25477162fbbcc9a9905f06fc080"
+      },
+      "tools/pe/catalog.py": {
+        "source": "tools/pe/catalog.py",
+        "sha256": "2d5fd57dca7f36ac5c2eb24b70ca3e786b70a6a5d90686b3f104ba4408e1f6a3"
+      },
+      "tools/pe/debug_symbols.py": {
+        "source": "tools/pe/debug_symbols.py",
+        "sha256": "6c7533c7b1aa3a35027f4000c4d20571184effd851e8f94e038fcdff33c7acbe"
+      },
+      "tools/pe/delay_imports.py": {
+        "source": "tools/pe/delay_imports.py",
+        "sha256": "c9a691c108a09719c9e04b10cd91c4028ccdbb1e38f2bebae1388a09afc6d393"
+      },
+      "tools/pe/extract_imports.py": {
+        "source": "tools/pe/extract_imports.py",
+        "sha256": "e54ab9042f3be2584a73ed8f368b86adf53215db02ab52cba303b5efe5a7756f"
+      },
+      "tools/pe/map_names.py": {
+        "source": "tools/pe/map_names.py",
+        "sha256": "99c717c0a31f258ce057828b68efd570c2916e53824ed6d7bd41ac96c291fe07"
+      },
+      "tools/pe/merge_names.py": {
+        "source": "tools/pe/merge_names.py",
+        "sha256": "ef5a5bc58ea401f08fa1255e9467e39987353bb9b06589358144f44b70ebf5b7"
+      },
+      "tools/pe/pe_analyze.py": {
+        "source": "tools/pe/pe_analyze.py",
+        "sha256": "0a0b8d8b9366d11688d8fa40148788fb96cccc25943688956f6e2cccebab7694"
+      },
+      "tools/pe/rsrc.py": {
+        "source": "tools/pe/rsrc.py",
+        "sha256": "1ef8e5af042a57ec318046d4e80dec260d06a00d00323b8f5854610e4729663d"
+      },
+      "tools/pe/stdcall_argc.py": {
+        "source": "tools/pe/stdcall_argc.py",
+        "sha256": "f7dcb0a727705966d5d6cbabb9f59e1b82aad7e0c4976d35db674a1feb91ebb9"
+      }
+    },
+    "patch": "patches/dependencies/pcrecomp.patch"
+  },
+  "mojoshader": {
+    "url": "https://github.com/icculus/mojoshader.git",
+    "revision": "cf2661bcb55d9a8732e86f79922592d7efdf5383",
+    "files": {
+      ".hgignore": {
+        "source": ".hgignore",
+        "sha256": "b87ce161c83bf351695cf93db0bd9ea8a270f80aca0ff6d26b50f2fe62e22552"
+      },
+      "CMakeLists.txt": {
+        "source": "CMakeLists.txt",
+        "sha256": "554df1f8b8eaf4caf6bdd73157ed5715abfc45f380edafd929ef4e96bec36ea4"
+      },
+      "LICENSE.txt": {
+        "source": "LICENSE.txt",
+        "sha256": "5ed333fa2c0bcfa3e593b69545998426cdf5ba3d100892b1387206e0565dae27"
+      },
+      "README.md": {
+        "source": "README.md",
+        "sha256": "d0d7e8c6dcf84ea798d9a55f8652b9e61ed63291a8f08d9b42bef63182cf2563"
+      },
+      "counts.sh": {
+        "source": "counts.sh",
+        "sha256": "59d386bb016ec823b9d87551a1cb0e451367e0f1574704d3570c4adc99afff0e"
+      },
+      "mojoshader.c": {
+        "source": "mojoshader.c",
+        "sha256": "d535150eb41af1ef78f8bd9d540144cae2848121f619242564f21454b6390561"
+      },
+      "mojoshader.h": {
+        "source": "mojoshader.h",
+        "sha256": "f4f658f0aa37c9ffebf777952d4b17a47da56a91eb00d228deb568e6835dd253"
+      },
+      "mojoshader_assembler.c": {
+        "source": "mojoshader_assembler.c",
+        "sha256": "d3bb3c0988c1d7d1f2ed0e318aba943a9ee766b387072856997c770b0f219672"
+      },
+      "mojoshader_common.c": {
+        "source": "mojoshader_common.c",
+        "sha256": "098cf76ba00414e040660622d6513f55e0804396a4dcb6802d6926d3f5743182"
+      },
+      "mojoshader_compiler.c": {
+        "source": "mojoshader_compiler.c",
+        "sha256": "dc95de46c2b58851263f2981cfd16306f95dcb12b04b20b290b20864b33c87f5"
+      },
+      "mojoshader_d3d11.c": {
+        "source": "mojoshader_d3d11.c",
+        "sha256": "fd3efb2c2d7fb009870f52c44032685fa9eeb349a1fb195a744dc099382fff81"
+      },
+      "mojoshader_effects.c": {
+        "source": "mojoshader_effects.c",
+        "sha256": "8bdd31b425a077306d7f32f6038b1c005c87603dd2022128de39ac314cf58888"
+      },
+      "mojoshader_effects.h": {
+        "source": "mojoshader_effects.h",
+        "sha256": "c355102de1b983f81befbfaffcd6c7cec4419a30cb3e512cf94ab76678d8fbf8"
+      },
+      "mojoshader_internal.h": {
+        "source": "mojoshader_internal.h",
+        "sha256": "4921aadc66d85d0e1af2d934ecbe9b47ffee95807b430ab4d021cc3136f5809f"
+      },
+      "mojoshader_lexer.c": {
+        "source": "mojoshader_lexer.c",
+        "sha256": "1961171da73e074cc366c1f6bf449d6586c3c56cee95755e9bdc4d48e55b12f9"
+      },
+      "mojoshader_lexer.re": {
+        "source": "mojoshader_lexer.re",
+        "sha256": "8858b1f0abfbb7506beba93dbe3d6417f1e2051f03715f7383679ee4536ca655"
+      },
+      "mojoshader_opengl.c": {
+        "source": "mojoshader_opengl.c",
+        "sha256": "f25a1bcfc49ff54e597ee3b03498812d3385391803503caa11c4667537fcc48e"
+      },
+      "mojoshader_parser_hlsl.lemon": {
+        "source": "mojoshader_parser_hlsl.lemon",
+        "sha256": "f7dde9e388f056e4cda5abb164829aca686a68d9720483031ad3f92e6875072b"
+      },
+      "mojoshader_preprocessor.c": {
+        "source": "mojoshader_preprocessor.c",
+        "sha256": "b5a6161784b58b8b6550c70b8150ee7f1b0f54862f51c5e1672acb16c4c0f28a"
+      },
+      "mojoshader_sdlgpu.c": {
+        "source": "mojoshader_sdlgpu.c",
+        "sha256": "6ad1ad6bc808a50e3ca651422670c9c478fe221546ae7bc2482549ffd62610d8"
+      },
+      "profiles/mojoshader_profile.h": {
+        "source": "profiles/mojoshader_profile.h",
+        "sha256": "0694d036ad82dbf3ec5525c9cc71b0c81d9cf58b75b0037a67de7cd74030fad6"
+      },
+      "profiles/mojoshader_profile_arb1.c": {
+        "source": "profiles/mojoshader_profile_arb1.c",
+        "sha256": "3e764b04a17a18c6bf655daeb687e874c06f48d39a93fb25ba1664b644bbfa99"
+      },
+      "profiles/mojoshader_profile_bytecode.c": {
+        "source": "profiles/mojoshader_profile_bytecode.c",
+        "sha256": "d2ac85f76ee9b553443e8d810931469e7b360241f4579448eb9243cf5de44651"
+      },
+      "profiles/mojoshader_profile_common.c": {
+        "source": "profiles/mojoshader_profile_common.c",
+        "sha256": "0f079f84e706c52c93197253a7416d6927e52acafc8d0262afc3c1b9e9d6b85a"
+      },
+      "profiles/mojoshader_profile_d3d.c": {
+        "source": "profiles/mojoshader_profile_d3d.c",
+        "sha256": "a6f0b208fe011b6c7d84444407963feea68e0345e89d50d0267437eea02ad633"
+      },
+      "profiles/mojoshader_profile_glsl.c": {
+        "source": "profiles/mojoshader_profile_glsl.c",
+        "sha256": "2574ea24a0cb48eea450e50f6732f2b791befeb3c99789487639ffdbdfa585e0"
+      },
+      "profiles/mojoshader_profile_hlsl.c": {
+        "source": "profiles/mojoshader_profile_hlsl.c",
+        "sha256": "15c620c42cbb53ffe15f46adf8febbbcf42b18c094837664f815c0a4b73f2500"
+      },
+      "profiles/mojoshader_profile_metal.c": {
+        "source": "profiles/mojoshader_profile_metal.c",
+        "sha256": "c53ca2b174feca1c1ce89d15cc42e87405a71f04007f34b11426561c4fa291a1"
+      },
+      "profiles/mojoshader_profile_spirv.c": {
+        "source": "profiles/mojoshader_profile_spirv.c",
+        "sha256": "0a7591c337f68b206a5c0cb8517626e1f6ae232fb87e5354587f491c1842106b"
+      },
+      "profiles/mojoshader_profile_spirv.h": {
+        "source": "profiles/mojoshader_profile_spirv.h",
+        "sha256": "b293b969e8a1e5314e9d9b9747d46e6a10f6cec1122509ef2fbcaeb155985207"
+      },
+      "spirv/GLSL.std.450.h": {
+        "source": "spirv/GLSL.std.450.h",
+        "sha256": "3f344a0f9138bee885065c584b857471e65aa5f85f9c40496f20b43128a8534f"
+      },
+      "spirv/spirv.h": {
+        "source": "spirv/spirv.h",
+        "sha256": "ed0b4b06daf6fd0645471d8e24c518033dd16b921fa0de19305964ed149281e0"
+      },
+      "spirv/spirv_cross_c.h": {
+        "source": "spirv/spirv_cross_c.h",
+        "sha256": "f2145f5b4bb5191cd63ceb9ea2502e2ab401a32c28f68d52e9ca1d229e748fba"
+      }
+    },
+    "patch": "patches/dependencies/mojoshader.patch"
+  },
+  "astcenc": {
+    "url": "https://github.com/ARM-software/astc-encoder.git",
+    "revision": "baff485b0ff36d2f95d28961605106502c653966",
+    "files": {
+      "LICENSE.txt": {
+        "source": "LICENSE.txt",
+        "sha256": "494accc32e50eb523a0e384d0ae6d4b702db867a89d6971216760e92b240ee12"
+      },
+      "astcenc.h": {
+        "source": "Source/astcenc.h",
+        "sha256": "3cbb4a05c227a565a9cfe009382d779bbfc518935713b39d252bdbb6d0e69462"
+      },
+      "astcenc_averages_and_directions.cpp": {
+        "source": "Source/astcenc_averages_and_directions.cpp",
+        "sha256": "4a586a88068f2e360e994ea6360088a87147bb91c59d09d6f0de3152d5f367ff"
+      },
+      "astcenc_block_sizes.cpp": {
+        "source": "Source/astcenc_block_sizes.cpp",
+        "sha256": "3cb1f4fa730ad34a5c43a754dc64a82a04acef25bb6a4ddd4890e2c0fdf2a74e"
+      },
+      "astcenc_color_quantize.cpp": {
+        "source": "Source/astcenc_color_quantize.cpp",
+        "sha256": "a547cd7be7db2c2f76b05b6e7194a303b3311008a9246c96b4b0279c96ede11c"
+      },
+      "astcenc_color_unquantize.cpp": {
+        "source": "Source/astcenc_color_unquantize.cpp",
+        "sha256": "ba7045c5d24f137592eb477c3d3295a51fef04e4049adc336b34f94351ad4cc3"
+      },
+      "astcenc_compress_symbolic.cpp": {
+        "source": "Source/astcenc_compress_symbolic.cpp",
+        "sha256": "362736a468cfff2657aacd16aff12aa5199b7de959e40cb06ea9d24a693f470e"
+      },
+      "astcenc_compute_variance.cpp": {
+        "source": "Source/astcenc_compute_variance.cpp",
+        "sha256": "9d87feedd10dbb2d6dc6cd246f802e0b8c3cac433d934cef863cdd83d2d65cff"
+      },
+      "astcenc_decompress_symbolic.cpp": {
+        "source": "Source/astcenc_decompress_symbolic.cpp",
+        "sha256": "8397f97bb1e8adc157e7fa932b3ffbe02966f661d2bae7cad3320783dea9a486"
+      },
+      "astcenc_diagnostic_trace.cpp": {
+        "source": "Source/astcenc_diagnostic_trace.cpp",
+        "sha256": "2e4b3b6a8d96ca621c9f5f1a671c4800b1a3737cebc4d80f4016d858ca5c0fca"
+      },
+      "astcenc_diagnostic_trace.h": {
+        "source": "Source/astcenc_diagnostic_trace.h",
+        "sha256": "a2ba45434b39d674903280cbdb6c45f9143f46828bc197690c457cd81009077a"
+      },
+      "astcenc_entry.cpp": {
+        "source": "Source/astcenc_entry.cpp",
+        "sha256": "15bb5d8077333a2712a92cb656e0769aa0ebd4a3382530e01c65a6639701f907"
+      },
+      "astcenc_find_best_partitioning.cpp": {
+        "source": "Source/astcenc_find_best_partitioning.cpp",
+        "sha256": "8b507870411cf7acd7e0ecc5e61f18c8d23c4f984d38339a0b3e02a8df74d97c"
+      },
+      "astcenc_ideal_endpoints_and_weights.cpp": {
+        "source": "Source/astcenc_ideal_endpoints_and_weights.cpp",
+        "sha256": "7390e324194a25f5abc15535f50cf691e79f8ac6d778407ca4ec4120f2cde26b"
+      },
+      "astcenc_image.cpp": {
+        "source": "Source/astcenc_image.cpp",
+        "sha256": "509f1936c02d7a5eccf90eea83afb4a74d40504786e7ffa9a0b3491ed677c23b"
+      },
+      "astcenc_integer_sequence.cpp": {
+        "source": "Source/astcenc_integer_sequence.cpp",
+        "sha256": "286434d1321f6f38d0741c01aeb289cf04efbde2f42a9a973d905c49589955ee"
+      },
+      "astcenc_internal.h": {
+        "source": "Source/astcenc_internal.h",
+        "sha256": "428c3647bcb3e1d414db36d07ae3b39a37b0771eb1ad040436a6205c27f87705"
+      },
+      "astcenc_internal_entry.h": {
+        "source": "Source/astcenc_internal_entry.h",
+        "sha256": "245df017c17dbc4db7ecf43ae044ab0ed73d9f03a8eaa9a55dbf2e987b3b5f12"
+      },
+      "astcenc_mathlib.cpp": {
+        "source": "Source/astcenc_mathlib.cpp",
+        "sha256": "9b207409e5026eb509c95ec31db70dd33183e5153ef9286e4ac18dc6eee39b6f"
+      },
+      "astcenc_mathlib.h": {
+        "source": "Source/astcenc_mathlib.h",
+        "sha256": "934a92aa7473766cff044a2c88b80c5c4ad939be9fef29952ae2efa3ee633088"
+      },
+      "astcenc_mathlib_softfloat.cpp": {
+        "source": "Source/astcenc_mathlib_softfloat.cpp",
+        "sha256": "6fa4e60ce502de82c82ec16c96dceafdb55907fcae4fa1eb6fd39c338570da64"
+      },
+      "astcenc_partition_tables.cpp": {
+        "source": "Source/astcenc_partition_tables.cpp",
+        "sha256": "5c03b988dbc9825392840b99b5a011d6392bbe62cba3449b15edf47e16bdf0d4"
+      },
+      "astcenc_percentile_tables.cpp": {
+        "source": "Source/astcenc_percentile_tables.cpp",
+        "sha256": "74e877e62a1141f26b06b68e98236a65b9235539b8f074650a1d656a2d14ea2b"
+      },
+      "astcenc_pick_best_endpoint_format.cpp": {
+        "source": "Source/astcenc_pick_best_endpoint_format.cpp",
+        "sha256": "c2163e5c53fe9431d150539096485a413af3aabe25f944a0ff6949621c0b1695"
+      },
+      "astcenc_quantization.cpp": {
+        "source": "Source/astcenc_quantization.cpp",
+        "sha256": "266b513e5432f7e95ca44a3c36d4c51ab5ee0ffaeb9c1d8b1f1ed971f37aeb15"
+      },
+      "astcenc_symbolic_physical.cpp": {
+        "source": "Source/astcenc_symbolic_physical.cpp",
+        "sha256": "67a9b6c3c641faf50e7d122566d8793b1b2c647bfcad3df073d514a594954d8a"
+      },
+      "astcenc_vecmathlib.h": {
+        "source": "Source/astcenc_vecmathlib.h",
+        "sha256": "0d1697119274110bdfe760c328ac110977cb8bc4bf8d5e7b6cbf21dff088a9f1"
+      },
+      "astcenc_vecmathlib_avx2_8.h": {
+        "source": "Source/astcenc_vecmathlib_avx2_8.h",
+        "sha256": "5fba13ec1b3862aa4e3aa8456c008936f6d0e0618601d79c91f8656bf1c22a87"
+      },
+      "astcenc_vecmathlib_common_4.h": {
+        "source": "Source/astcenc_vecmathlib_common_4.h",
+        "sha256": "3716064454dc9ed922de985b0332f4c6668c99bee4448af5ab4e0ad1b775dace"
+      },
+      "astcenc_vecmathlib_neon_4.h": {
+        "source": "Source/astcenc_vecmathlib_neon_4.h",
+        "sha256": "17fe96a3980bed467299926cc71550a81b6a84ed1fbfc233bd373c8ace274bd8"
+      },
+      "astcenc_vecmathlib_none_4.h": {
+        "source": "Source/astcenc_vecmathlib_none_4.h",
+        "sha256": "5bc4fee95c61911ab8497aa7e514541a331d74b44acd656a8d0b0518c667a7f8"
+      },
+      "astcenc_vecmathlib_rvv_n.h": {
+        "source": "Source/astcenc_vecmathlib_rvv_n.h",
+        "sha256": "7fd5c6f30ef3a212f86aa7027e245d0e9cc35d414c376407d6d6573cc11f4162"
+      },
+      "astcenc_vecmathlib_sse_4.h": {
+        "source": "Source/astcenc_vecmathlib_sse_4.h",
+        "sha256": "2eeed881a55644d0b5697629f4c70a474ad9ced88ba90c6a373b7ed9b034af64"
+      },
+      "astcenc_vecmathlib_sve_8.h": {
+        "source": "Source/astcenc_vecmathlib_sve_8.h",
+        "sha256": "709b40a4658e47b1616e95fb5b6555fe5545843032e871239d6ae781c234f9f4"
+      },
+      "astcenc_weight_align.cpp": {
+        "source": "Source/astcenc_weight_align.cpp",
+        "sha256": "7e42406e8a6558275354ae8099d072fde8b9eb44f84a732c306f8de86491df44"
+      },
+      "astcenc_weight_quant_xfer_tables.cpp": {
+        "source": "Source/astcenc_weight_quant_xfer_tables.cpp",
+        "sha256": "4799c8c99c540cd43a58cfab007a0654b88e6c4ec2d7b5b80cfd70fc188c4b9f"
+      }
+    }
+  },
+  "etcpak": {
+    "url": "https://github.com/wolfpld/etcpak.git",
+    "revision": "3d716e1550023dc5ff8b602636af8b76584e0b66",
+    "files": {
+      "Decode.cpp": {
+        "source": "Decode.cpp",
+        "sha256": "d4e6e33fd553aee93eab56e86bf96a3b1ed2bf5d4f7fdd0864364444ba5daf4b"
+      },
+      "Decode.hpp": {
+        "source": "Decode.hpp",
+        "sha256": "0c937d8553840b58d3641b51977a05558121ed73017629e1e26794312efcd09c"
+      },
+      "Dither.cpp": {
+        "source": "Dither.cpp",
+        "sha256": "3eca6c36ba6543e3a566dc384e94fc62add0e7a31ee480eb0dcab1a03e3029dd"
+      },
+      "Dither.hpp": {
+        "source": "Dither.hpp",
+        "sha256": "731f74b3b15fa15ecd9bfc0bd4220a2b1fd3b66152ea200304f7d728a5e171b4"
+      },
+      "ForceInline.hpp": {
+        "source": "ForceInline.hpp",
+        "sha256": "7a1b318b27670c71d78d593373802d106fe658d643951ac7836a553537c033ea"
+      },
+      "LICENSE.txt": {
+        "source": "LICENSE.txt",
+        "sha256": "1de8a55cc43c86e8d58e3272f4e2b4e24107a4a571bbd1ee2ec00c4dbd4245e2"
+      },
+      "Math.hpp": {
+        "source": "Math.hpp",
+        "sha256": "6bffd0fedf9ca1cc621750e94e5e69bd332c76309c0181ce689a708a3ef4ea3b"
+      },
+      "ProcessCommon.hpp": {
+        "source": "ProcessCommon.hpp",
+        "sha256": "1be53784d85d2b0e2846e7a1c2ed7c66f46a2523f266316582ca0d92c4ee37d8"
+      },
+      "ProcessRGB.cpp": {
+        "source": "ProcessRGB.cpp",
+        "sha256": "590fd7d34ab1764ce3dcab69beed10bb05645a88ce02fccde792cc377cf0057c"
+      },
+      "ProcessRGB.hpp": {
+        "source": "ProcessRGB.hpp",
+        "sha256": "c291ca8fa1478ff02b5a28645eae6a493a5351bc33416764236a86074568dce2"
+      },
+      "Tables.cpp": {
+        "source": "Tables.cpp",
+        "sha256": "630b96a4136b483f924e25871ce39c7bbb3eae259942f5ae0c7cd391458fc351"
+      },
+      "Tables.hpp": {
+        "source": "Tables.hpp",
+        "sha256": "1d1c28b19a67ae071e0a927a770ee55e24df5c9aba806fef119c003026fe7e18"
+      },
+      "Vector.hpp": {
+        "source": "Vector.hpp",
+        "sha256": "8adbe77c4a33c500395fa2802b2c144128e4704c349c02b914bee3d195ad9d42"
+      },
+      "bcdec.h": {
+        "source": "bcdec.h",
+        "sha256": "608f22d4144190f03657968eda68fffc6d75eb175e5ac41305bcefc372fd555f"
+      }
+    }
+  },
+  "fsr1": {
+    "url": "https://github.com/GPUOpen-Effects/FidelityFX-FSR.git",
+    "revision": "a21ffb8f6c13233ba336352bdff293894c706575",
+    "files": {
+      "ffx_a.h": {
+        "source": "ffx-fsr/ffx_a.h",
+        "sha256": "f60e2722fcd13989523b9164d776ab382b3692791767f3bf8bb19967f763f3fb"
+      },
+      "ffx_fsr1.h": {
+        "source": "ffx-fsr/ffx_fsr1.h",
+        "sha256": "93c3922362ea7fc99cbcc698ca30c98de4f8c246d1fbb0b09e015ddef38ce3a5"
+      },
+      "license.txt": {
+        "source": "license.txt",
+        "sha256": "db089274ce766da70f5b7d791029c3486f9f9e27c8c79c652689603d3192e802"
+      }
+    }
+  },
+  "minimp3": {
+    "url": "https://github.com/lieff/minimp3.git",
+    "revision": "afb604c06bc8beb145fecd42c0ceb5bda8795144",
+    "files": {
+      "LICENSE": {
+        "source": "LICENSE",
+        "sha256": "6a1ee543e5282cd9061881edf462e6fdab181f328da71fc2c9a6950a80e94d01"
+      },
+      "minimp3.h": {
+        "source": "minimp3.h",
+        "sha256": "5fb296a790734772b65a5514438cc06d14f24e539c13475ff2a7f737681c82c0"
+      }
+    }
+  },
+  "dlmalloc": {
+    "url": "https://github.com/aradzie/dlmalloc.git",
+    "revision": "9a42988209d01072c596e071728ad102c854de1d",
+    "files": {
+      "malloc.c": {
+        "source": "doc/dlalloc-2.8.6/malloc.c",
+        "sha256": "be7be56b40b4b31417e74e77687f9b96127ea6cae534cf236aee40a4c739508d"
+      }
+    },
+    "patch": "patches/dependencies/dlmalloc.patch"
+  }
+}

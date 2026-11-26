@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.painkiller.port"
+    android:versionCode="1" android:versionName="0.1-dev">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="37" />
+  <uses-feature android:glEsVersion="0x00030001" android:required="false" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- launcher:manifest -->
+  <application android:label="Painkiller" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+      android:appCategory="game" android:debuggable="true"
+      android:allowBackup="false" android:extractNativeLibs="true"
+      android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <!-- launcher:application -->
+    <!-- The launcher (LauncherActivity) is the home-screen entry and starts this activity.
+         exported stays for am start from tools, whose string extras are userdata (a profile
+         folder name below the storage folder) and images (a folder of prepared PE images). -->
+    <activity android:name=".GameActivity" android:exported="true"
+        android:screenOrientation="sensorLandscape"
+        android:windowLayoutInDisplayCutoutMode="shortEdges"
+        android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|uiMode"
+        android:launchMode="singleTop" />
+  </application>
+</manifest>
