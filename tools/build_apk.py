@@ -164,6 +164,28 @@ def gog_reader():
     return GOG_READER
 
 
+def port_lua_asset():
+    """Keep the port text UTF-8 until Lua selects a stock font encoding."""
+    encodings = {"western": "iso-8859-1", "central": "cp1250", "russian": "cp1251"}
+    lookup = {}
+    for name, encoding in encodings.items():
+        entries = ['["’"]="\\039"'] if name == "western" else []
+        for byte in range(0xA0 if name == "western" else 0x80, 0x100):
+            char = bytes([byte]).decode(encoding, errors="ignore")
+            if char:
+                # The stock Russian tables use 0xBE for "я"; 0xFF ends a drawn string.
+                glyph = 0xBE if name == "russian" and byte == 0xFF else byte
+                entries.append(f'["{char}"]="\\{glyph:03d}"')
+        lookup[name] = "{" + ",".join(entries) + "}"
+    tables = "\n".join(f"local {name} = {table}" for name, table in lookup.items())
+    header = tables + ("\nlocal PortTextGlyphs = { russian = russian, czech = central, polish = central,"
+                       " german = western, french = western, italian = western, spanish = western }\n")
+    port_dir = ROOT / "android" / "port"
+    port = (port_dir / "Port.lua").read_text(encoding="utf-8")
+    gameplay = (port_dir / "Gameplay.lua").read_text(encoding="utf-8")
+    return (header + port + "\n" + gameplay).encode("utf-8")
+
+
 def main():
     prepare_all()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -215,11 +237,9 @@ def main():
         shutil.copy2(SHADER_LIBRARY, assets / SHADER_ASSET)
         # The port's page in the game's options (android/host/pk_port.c writes it into the overlay).
         (assets / "port").mkdir(parents=True, exist_ok=True)
-        # The game's scripts and fonts are Windows-1251 for Russian; the source is UTF-8. The
-        # game's Russian texts keep "я" at 0xBE: 0xFF ends a string in its text drawing.
-        script = "\n".join((ROOT / "android/port" / name).read_text(encoding="utf-8")
-                           for name in ("Port.lua", "Gameplay.lua"))
-        (assets / "port/Port.lua").write_bytes(script.encode("cp1251").replace(b"\xff", b"\xbe"))
+        (assets / "port/Port.lua").write_bytes(port_lua_asset())
+        # GameActivity adds the resolved locale and installs this loader in the userdata overlay.
+        shutil.copy2(ROOT / "android/port/Loader.lua", assets / "port/Loader.lua")
         # Randomguy7's Fix Compilation: the port's copy of the files it uses (FixPack.java).
         fix_counts = pack_fix_compilation(assets)
         print(f"Fix Compilation: {fix_counts}", flush=True)

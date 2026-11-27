@@ -42,7 +42,7 @@ HOST_SOURCES = [
 # the same translator (pkr_translate.c over MojoShader), and Vulkan compiles
 # its GLSL with glslang (pkr_glslang.cpp): a fallback, never the game's path.
 RENDER_SOURCES = [
-    "pkr_device.c", "pkr_core.c", "pkr_buffer.c", "pkr_texture.c", "pkr_shader.c", "pkr_shaderlib.c", "pkr_ff.c",
+    "pkr_device.c", "pkr_gamma.c", "pkr_core.c", "pkr_buffer.c", "pkr_texture.c", "pkr_shader.c", "pkr_shaderlib.c", "pkr_ff.c",
     "pkr_effect.c", "pkr_present.c", "pkr_gles.c", "pkr_vulkan.c", "pkr_watchdog.c", "pkr_fsr.c", "pkr_translate.c",
     "pkr_texcache.c", "pkr_vkdriver.c", "pkr_bench.c",
 ]

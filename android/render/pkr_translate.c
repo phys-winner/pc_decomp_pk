@@ -132,8 +132,9 @@ static char *fix_pixel_precision(const char *src)
     return out;
 }
 
-/* vs_1_x writes the address register with mov as a float-to-int assignment
- * GLSL rejects; D3D floors the value. */
+/* VS1 MOV to a0 rounds down. Painkiller's palette shaders bias the
+ * packed blend indices before MOV, so nearest rounding selects the
+ * wrong matrix row. VS2+ MOVA is already emitted by MojoShader. */
 static int address_line(const char *line, size_t n, char *w, void *ctx)
 {
     (void)ctx;
@@ -246,6 +247,11 @@ static int layout_line(const char *line, size_t n, char *w, void *opaque)
     const char *stage = c->pixel ? "ps" : "vs";
     char name[64];
     unsigned u, i, size;
+    if (!c->pixel && c->pd->major_ver < 3) {
+        if (!strncmp(line, "out highp float io_4_2;", 23)) return 0;
+        if (!strncmp(line, "#define vs_oPts io_4_2", 22))
+            return sprintf(w, "#define vs_oPts gl_PointSize\n");
+    }
     if (sscanf(line, "uniform vec4 %63[a-z_0-9][%u];", name, &size) == 2 && strstr(name, "_uniforms_vec4"))
         return sprintf(w, "/*pkr:f*/vec4 %s[%u];\n", name, size);
     if (sscanf(line, "uniform ivec4 %63[a-z_0-9][%u];", name, &size) == 2 && strstr(name, "_uniforms_ivec4"))
@@ -311,6 +317,44 @@ static char *adjust_clip(const char *src)
     return replace_all(src, flip, "gl_Position.y = gl_Position.y * vpFlip;\n\tgl_Position.xy *= port_flip.w;\n\tgl_Position.xy += port_flip.yz * gl_Position.w;");
 }
 
+static int synthetic_relative_line(const char *line, size_t n, char *w, void *ctx)
+{
+    (void)ctx;
+    const char *array = "vs_uniforms_vec4[";
+    size_t length = strlen(array);
+    const char *p = line, *at;
+    int k = 0;
+    while ((at = strstr(p, array)) != NULL && at < line + n) {
+        const char *index = at + length;
+        const char *end = strchr(index, ']');
+        if (!end || end >= line + n) break;
+        const char *relative = strstr(index, "vs_a0.");
+        if (!relative || relative > end) {
+            k += sprintf(w + k, "%.*s", (int)(end + 1 - p), p);
+        } else {
+            k += sprintf(w + k, "%.*spkr_vs_constant(%.*s)", (int)(at - p), p, (int)(end - index), index);
+        }
+        p = end + 1;
+    }
+    return k + sprintf(w + k, "%.*s", (int)(line + n - p), p);
+}
+
+static char *guard_synthetic_constants(const char *src, const MOJOSHADER_parseData *pd)
+{
+    char helper[12288];
+    int k = sprintf(helper, "vec4 pkr_vs_constant(int index)\n{\n");
+    for (int i = 0; i < pd->constant_count; ++i) {
+        const MOJOSHADER_constant *c = &pd->constants[i];
+        if (c->type == MOJOSHADER_UNIFORM_FLOAT && (unsigned)c->index < 256)
+            k += sprintf(helper + k, "\tif (index == %d) return vs_c%d;\n", c->index, c->index);
+    }
+    sprintf(helper + k, "\treturn index >= 0 && index < 256 ? vs_uniforms_vec4[index] : vec4(0.0);\n}\n");
+    char *calls = map_lines(src, synthetic_relative_line, NULL);
+    char *out = insert_before(calls, "void main()", helper);
+    free(calls);
+    return out;
+}
+
 /* Relative addressing into DEF constants: MojoShader declares a uniform array
  * the GL glue is supposed to fill at link time; it becomes a constant array
  * with the DEF values (formerly it read zeros, and Vulkan rejected it). */
@@ -344,9 +388,357 @@ static int const_array_line(const char *line, size_t n, char *w, void *opaque)
     return k;
 }
 
-static char *patch_common(const char *src_in, const MOJOSHADER_parseData *pd, int pixel)
+static int texcoord_line(const char *line, size_t n, char *w, void *ctx)
+{
+    (void)n;
+    int spotlight = *(const int *)ctx;
+    unsigned dst, input;
+    int consumed = 0;
+    if (sscanf(line, "\tps_t%u = io_5_%u;%n", &dst, &input, &consumed) == 2 && consumed) {
+        if (spotlight && input == 0) return -1;
+        return sprintf(w, "\tps_t%u = pkr_project_coord(io_5_%u, %u);\n", dst, input, input);
+    }
+    if (sscanf(line, "\tps_t%u = vec4(clamp(io_5_%u.xyz", &dst, &input) != 2 || dst != input)
+        return -1;
+    return sprintf(w, "\tps_t%u = vec4(clamp(ps_t%u.xyz, vec3(0.0), vec3(1.0)), 1.0);\n", dst, dst);
+}
+
+/* MojoShader lowers a texture matrix chain to one statement. Retain each
+ * row's source token so its swizzle and signed-scale modifier survive. */
+typedef struct sm1_walk {
+    const uint8_t *code;
+    uint32_t words, offset;
+    uint32_t row_src[2];
+    unsigned rows;
+} sm1_walk;
+
+static uint32_t shader_word(const uint8_t *code, unsigned offset)
+{
+    uint32_t token;
+    memcpy(&token, code + 4u * offset, 4);
+    return token;
+}
+
+static unsigned sm1_next(sm1_walk *walk, uint32_t args[3])
+{
+    static const int8_t operands[] = {
+         0, 2, 3, 3, 4, 3, 2, 2, 3, 3, 3, 3, 3, 3, 2, 2,
+         2, 3, 4, 2, 3, 3, 3, 3, 3, 1, 2, 2, 0, 0, 1, 2,
+         3, 3, 4, 2, 2, 4, 1, 0, 1, 2, 0, 0, 0, 2, 2, 2,
+         5,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+         1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2,-1, 3, 2, 2, 2,
+         4, 5, 2, 2, 2, 2, 2, 1, 4, 3, 4, 2, 2, 5, 3, 3,
+         1,
+    };
+    while (walk->offset < walk->words) {
+        uint32_t token = shader_word(walk->code, walk->offset++);
+        unsigned op = token & 0xffffu;
+        if (op == 0xfffe) {
+            walk->offset += (token >> 16) & 0x7fffu;
+            continue;
+        }
+        if (op == 0xfffd && walk->code[0] == 4) continue;  /* PS1.4 PHASE */
+        if (op >= sizeof operands || operands[op] < 0) break;
+        unsigned count = (unsigned)operands[op];
+        if (walk->code[0] == 4 && (op == 64 || op == 66)) count = 2;
+        if (count > walk->words - walk->offset) break;
+        for (unsigned i = 0; i < count && i < 3; ++i)
+            args[i] = shader_word(walk->code, walk->offset + i);
+        walk->offset += count;
+        return op;
+    }
+    return 0xffff;
+}
+
+static int matrix_texture_line(const char *line, size_t n, char *w, void *ctx)
+{
+    sm1_walk *walk = ctx;
+    const char *dot = strstr(line, "dot(ps_t");
+    if (!dot || dot >= line + n) return -1;
+    unsigned dst, left, right;
+    if (sscanf(line, "\tps_t%u =", &dst) != 1 ||
+        sscanf(dot, "dot(ps_t%u.xyz, ps_t%u.xyz)", &left, &right) != 2) return -1;
+    uint32_t args[3];
+    unsigned op;
+    while ((op = sm1_next(walk, args)) != 0xffff) {
+        if (op == 71 || op == 73) {
+            if (walk->rows < 2) walk->row_src[walk->rows++] = args[1];
+        } else if (op == 72 || op == 74 || op == 76 || op == 77 || op == 86) {
+            break;
+        }
+    }
+    if (op == 0xffff) return -1;
+    uint32_t sources[3] = { walk->row_src[0], walk->row_src[1], 0 };
+    unsigned rows = walk->rows + 1;
+    sources[rows - 1] = args[1];
+    walk->rows = 0;
+    const char *p = line;
+    int k = 0;
+    for (unsigned row = 0; row < rows; ++row) {
+        dot = strstr(p, "dot(ps_t");
+        int consumed = 0;
+        if (!dot || dot >= line + n ||
+            sscanf(dot, "dot(ps_t%u.xyz, ps_t%u.xyz)%n", &left, &right, &consumed) != 2 || !consumed)
+            return -1;
+        uint32_t source = sources[row];
+        const char *swizzle = "xyzw";
+        char arg[40];
+        snprintf(arg, sizeof arg, "ps_t%u.%c%c%c", right,
+                 swizzle[(source >> 16) & 3], swizzle[(source >> 18) & 3], swizzle[(source >> 20) & 3]);
+        k += sprintf(w + k, "%.*sdot(ps_t%u.xyz, ", (int)(dot - p), p, left);
+        switch ((source >> 24) & 15u) {
+        case 1: k += sprintf(w + k, "-%s", arg); break;
+        case 4: k += sprintf(w + k, "(%s * 2.0 - 1.0)", arg); break;
+        case 5: k += sprintf(w + k, "(1.0 - %s * 2.0)", arg); break;
+        default: k += sprintf(w + k, "%s", arg); break;
+        }
+        k += sprintf(w + k, ")");
+        p = dot + consumed;
+    }
+    if (op == 76)
+        return k + sprintf(w + k, "), ps_c%u.xyz));\n", args[2] & 0x7ffu);
+    return k + sprintf(w + k, "%.*s", (int)(line + n - p), p);
+}
+
+static int expp_line(const char *line, size_t n, char *w, void *ctx)
+{
+    sm1_walk *walk = ctx;
+    const char *call = strstr(line, "exp2(");
+    if (!call || call >= line + n) return -1;
+    uint32_t args[3];
+    unsigned op;
+    do { op = sm1_next(walk, args); } while (op != 14 && op != 78 && op != 0xffff);
+    if (op != 78) return -1;
+    const char *expr = call + 5, *end = expr;
+    for (unsigned depth = 1; end < line + n; ++end) {
+        if (*end == '(') ++depth;
+        if (*end == ')' && !--depth) break;
+    }
+    if (end >= line + n) return -1;
+    unsigned mask = (args[0] >> 16) & 15u;
+    char swizzle[5];
+    unsigned count = 0;
+    for (unsigned c = 0; c < 4; ++c)
+        if (mask & (1u << c)) swizzle[count++] = "xyzw"[c];
+    swizzle[count] = 0;
+    return sprintf(w, "%.*spkr_expp((%.*s)%s).%s%.*s", (int)(call - line), line,
+                   (int)(end - expr), expr, count == 1 ? "" : ".x", swizzle,
+                   (int)(line + n - end - 1), end + 1);
+}
+
+static int texbem_luminance_line(const char *line, size_t n, char *w, void *ctx)
+{
+    (void)ctx;
+    const char *scale = strstr(line, "_texbeml.x) + ");
+    if (!scale || scale >= line + n) return -1;
+    const char *offset = strstr(scale, "_texbem.y");
+    if (!offset || offset >= line + n) return -1;
+    return sprintf(w, "%.*s_texbeml.y%.*s", (int)(offset - line), line,
+                   (int)(line + n - offset - 9), offset + 9);
+}
+
+/* Ask MojoShader for the complete NRM source expression even for a masked
+ * destination. The length always uses xyz, including for a write to w. */
+static unsigned next_nrm(sm1_walk *walk, uint32_t *destination)
+{
+    while (walk->offset + 1 < walk->words) {
+        unsigned at = walk->offset;
+        uint32_t token = shader_word(walk->code, at);
+        unsigned op = token & 0xffffu;
+        unsigned count = op == 0xfffe ? (token >> 16) & 0x7fffu : (token >> 24) & 15u;
+        if (op == 0xffff || count >= walk->words - at) break;
+        walk->offset += 1 + count;
+        if (op == 36 && count >= 2) {
+            *destination = shader_word(walk->code, at + 1);
+            return at + 1;
+        }
+    }
+    return 0;
+}
+
+static uint8_t *with_full_nrm_writes(const uint8_t *code, uint32_t size)
+{
+    sm1_walk walk = { .code = code, .words = size / 4, .offset = 1 };
+    uint8_t *adjusted = NULL;
+    uint32_t dst;
+    unsigned at;
+    while ((at = next_nrm(&walk, &dst)) != 0) {
+        if ((dst & 0x000f0000u) == 0x000f0000u) continue;
+        if (!adjusted) {
+            adjusted = malloc(size);
+            memcpy(adjusted, code, size);
+        }
+        dst |= 0x000f0000u;
+        memcpy(adjusted + at * 4, &dst, 4);
+    }
+    return adjusted;
+}
+
+static int normalization_line(const char *line, size_t n, char *w, void *ctx)
+{
+    const char *call = strstr(line, "normalize(");
+    if (!call || call >= line + n) return -1;
+    const char *eq = strchr(line, '=');
+    const char *end = strchr(call, ';');
+    if (!eq || eq > call || !end || end >= line + n) return -1;
+    uint32_t dst;
+    if (!next_nrm(ctx, &dst)) return -1;
+    char mask[5];
+    unsigned count = 0;
+    for (unsigned c = 0; c < 4; ++c)
+        if (dst & (1u << (16 + c))) mask[count++] = "xyzw"[c];
+    mask[count] = 0;
+    const char *lhs = eq;
+    while (lhs > line && isspace((unsigned char)lhs[-1])) --lhs;
+    return sprintf(w, "%.*s.%s = (%.*spkr_nrm(%.*s).%s;\n",
+                   (int)(lhs - line), line, mask, (int)(call - eq - 2), eq + 2,
+                   (int)(end - call - 10), call + 10, mask);
+}
+
+typedef struct compare_walk {
+    sm1_walk tokens;
+    unsigned groups;
+    int alias;
+} compare_walk;
+
+static int next_compare(sm1_walk *walk, uint32_t args[4])
+{
+    if (walk->code[1] == 1) {
+        unsigned op;
+        do { op = sm1_next(walk, args); } while (op != 80 && op != 88 && op != 0xffff);
+        if (op == 0xffff) return 0;
+        args[3] = shader_word(walk->code, walk->offset - 1);
+        return 1;
+    }
+    while (walk->offset < walk->words) {
+        unsigned at = walk->offset;
+        uint32_t token = shader_word(walk->code, at);
+        unsigned op = token & 0xffffu;
+        unsigned count = op == 0xfffe ? (token >> 16) & 0x7fffu : (token >> 24) & 15u;
+        if (op == 0xffff || count >= walk->words - at) break;
+        walk->offset += 1 + count;
+        if (op == 88 && count >= 4) {
+            for (unsigned i = 0; i < 4; ++i) args[i] = shader_word(walk->code, at + 1 + i);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* MojoShader groups CMP/CND by the first operand's swizzle and emits a
+ * separate assignment for each group. Every group must see the old register. */
+static int compare_line(const char *line, size_t n, char *w, void *ctx)
+{
+    const char *cond = strstr(line, " ? ");
+    if (!cond || cond >= line + n) return -1;
+    if ((cond - line < 7 || strncmp(cond - 7, ">= 0.0)", 7)) &&
+        (cond - line < 6 || strncmp(cond - 6, "> 0.5)", 6))) return -1;
+    compare_walk *walk = ctx;
+    int first = walk->groups == 0;
+    if (first) {
+        uint32_t args[4];
+        if (!next_compare(&walk->tokens, args)) return -1;
+        unsigned swizzles = 0;
+        walk->alias = 0;
+        for (unsigned c = 0; c < 4; ++c) {
+            if (!(args[0] & (1u << (16 + c)))) continue;
+            unsigned bit = 1u << ((args[1] >> (16 + c * 2)) & 3u);
+            if (!(swizzles & bit)) ++walk->groups;
+            swizzles |= bit;
+        }
+        const uint32_t reg_bits = 0x70001fffu;
+        if (walk->groups > 1)
+            for (unsigned j = 1; j <= 3; ++j)
+                if ((args[j] & reg_bits) == (args[0] & reg_bits)) walk->alias = 1;
+    }
+    if (walk->groups) --walk->groups;
+    if (!walk->alias) return -1;
+    const char *p = line;
+    while (*p == '\t' || *p == ' ') ++p;
+    char name[32];
+    if (sscanf(p, "%31[a-z0-9_]", name) != 1) return -1;
+    const char *rhs = strchr(p, '=');
+    if (!rhs || rhs >= cond) return -1;
+    int k = 0;
+    if (first) k += sprintf(w + k, "\t{ vec4 pkr_before_compare = %s;\n", name);
+    k += sprintf(w + k, "%.*s", (int)(rhs - line), line);
+    size_t len = strlen(name);
+    p = rhs;
+    const char *at;
+    while ((at = strstr(p, name)) != NULL && at < line + n) {
+        if (isalnum((unsigned char)at[-1]) || at[-1] == '_' ||
+            isalnum((unsigned char)at[len]) || at[len] == '_') {
+            k += sprintf(w + k, "%.*s", (int)(at + len - p), p);
+        } else {
+            k += sprintf(w + k, "%.*spkr_before_compare", (int)(at - p), p);
+        }
+        p = at + len;
+    }
+    k += sprintf(w + k, "%.*s", (int)(line + n - p), p);
+    if (!walk->groups) k += sprintf(w + k, "\t}\n");
+    return k;
+}
+
+static char *fix_instructions(const char *src, const MOJOSHADER_parseData *pd, int pixel,
+                              const uint8_t *code, uint32_t size)
+{
+    sm1_walk walk = { .code = code, .words = size / 4, .offset = 1 };
+    char *out;
+    if (pixel && pd->major_ver == 1 && pd->minor_ver < 4) {
+        char *matrix = map_lines(src, matrix_texture_line, &walk);
+        char *reflected = replace_all(matrix, "(normal * eyeray) / (normal * normal)",
+                                     "dot(normal, eyeray) / dot(normal, normal)");
+        out = map_lines(reflected, texbem_luminance_line, NULL);
+        free(reflected);
+        free(matrix);
+    } else if (!pixel && pd->major_ver == 1 && strstr(src, "exp2(")) {
+        char *exp = map_lines(src, expp_line, &walk);
+        out = insert_before(exp, "void main()", "vec4 pkr_expp(float x)\n{\n"
+                            "\treturn vec4(exp2(floor(x)), fract(x), exp2(x), 1.0);\n}\n");
+        free(exp);
+    } else out = xstrdup(src);
+    if (pixel && (strstr(out, ">= 0.0) ?") || strstr(out, "> 0.5) ?"))) {
+        compare_walk comparisons = { .tokens = { .code = code, .words = size / 4, .offset = 1 } };
+        char *safe = map_lines(out, compare_line, &comparisons);
+        free(out);
+        out = safe;
+    }
+    if (pd->major_ver >= 2 && strstr(out, "normalize(")) {
+        char *calls = map_lines(out, normalization_line, &walk);
+        free(out);
+        out = insert_before(calls, "void main()",
+            "vec4 pkr_nrm(vec4 v)\n{\n"
+            "\tfloat l2 = dot(v.xyz, v.xyz);\n"
+            "\treturn v * (l2 == 0.0 ? 3.402823466e+38 : inversesqrt(l2));\n}\n");
+        free(calls);
+    }
+    if (strstr(out, "texture3DProj(")) {
+        char *expanded = insert_before(out, "#define texture3D texture", "#define texture3DProj textureProj\n");
+        free(out);
+        out = expanded;
+    }
+    if (strstr(out, "const float FLT_MAX = 1e38;")) {
+        char *expanded = replace_all(out, "const float FLT_MAX = 1e38;", "const float FLT_MAX = 3.402823466e+38;");
+        free(out);
+        out = expanded;
+    }
+    if (strstr(out, "log2(")) {
+        char *expanded = replace_all(out, "log2(", "pkr_log(");
+        free(out);
+        out = insert_before(expanded, "void main()",
+            "float pkr_log(float x) { return x == 0.0 ? -3.402823466e+38 : log2(abs(x)); }\n"
+            "vec2 pkr_log(vec2 x) { return vec2(pkr_log(x.x), pkr_log(x.y)); }\n"
+            "vec3 pkr_log(vec3 x) { return vec3(pkr_log(x.xy), pkr_log(x.z)); }\n"
+            "vec4 pkr_log(vec4 x) { return vec4(pkr_log(x.xyz), pkr_log(x.w)); }\n");
+        free(expanded);
+    }
+    return out;
+}
+
+static char *patch_common(const char *src_in, const MOJOSHADER_parseData *pd, int pixel, int spotlight)
 {
     char *a;
+    int legacy_projection = pixel && pd->major_ver == 1 && pd->minor_ver < 4;
     char *src = map_lines(src_in, const_array_line, (void *)pd);
     if (!pixel) {
         char *ranged = pd->major_ver >= 1 && pd->major_ver < 3 ? fix_vertex_color_range(src) : xstrdup(src);
@@ -363,7 +755,9 @@ static char *patch_common(const char *src_in, const MOJOSHADER_parseData *pd, in
         char *ranged = pd->major_ver == 1 ? map_lines(src, constant_line, NULL) : xstrdup(src);
         char *precise = fix_pixel_precision(ranged);
         free(ranged);
-        a = fix_pixel_varyings(precise);
+        char *varyings = fix_pixel_varyings(precise);
+        a = legacy_projection ? map_lines(varyings, texcoord_line, &spotlight) : xstrdup(varyings);
+        free(varyings);
         free(precise);
     }
     layout_ctx c = { pd, pixel };
@@ -371,8 +765,16 @@ static char *patch_common(const char *src_in, const MOJOSHADER_parseData *pd, in
     free(a);
     char *blocks = gather_blocks(b, pixel);
     free(b);
-    char *out = pixel ? blocks : adjust_clip(blocks);
-    if (!pixel) free(blocks);
+    char *out = blocks;
+    if (legacy_projection)
+        out = insert_before(blocks, "void main()",
+            "vec4 pkr_project_coord(vec4 uv, int stage)\n{\n"
+            "\tint count = ((int(port_alpha.y) >> (2 * stage)) & 3) + 1;\n"
+            "\tif (count > 1) uv.xyz /= uv[count - 1];\n"
+            "\treturn uv;\n}\n");
+    else if (!pixel)
+        out = adjust_clip(blocks);
+    if (out != blocks) free(blocks);
     free(src);
     return out;
 }
@@ -495,39 +897,114 @@ static int array_size(const char *src, const char *name)
     return 0;
 }
 
-static const MOJOSHADER_parseData *parse(const uint8_t *code, uint32_t size)
+/* Shaders.pak proj.pso (tu2_spotpass and ntu_spotpass). PS 1.1 TEX
+ * leaves the texture target and projection to the pass. The offline library
+ * bakes sampler targets, so match this pass's shader bytecode exactly. */
+static int is_stock_spotlight(const uint8_t *code, uint32_t size)
 {
-    return MOJOSHADER_parse(MOJOSHADER_PROFILE_GLSLES3, "main", code, size, NULL, 0, NULL, 0, NULL, NULL, NULL);
+    static const uint32_t proj_pso[] = {
+        0xffff0101, 0x00000042, 0xb00f0000, 0x00000042, 0xb00f0001, 0x00000042,
+        0xb00f0002, 0x00000042, 0xb00f0003, 0x00000005, 0x81070000, 0xb0e40000,
+        0x90e40000, 0x40000005, 0x80080000, 0xb0ff0003, 0xb0ff0001, 0x00000005,
+        0x80070000, 0x80e40000, 0x80ff0000, 0x00000008, 0x801f0001, 0x94e40001,
+        0xb4e40002, 0x00000005, 0x80070000, 0x80e40000, 0x80ff0001, 0x40000005,
+        0x80080000, 0x80ff0000, 0x80ff0001, 0x00000005, 0x81070000, 0x80e40000,
+        0xb0e40003, 0x0000ffff,
+    };
+    return size == sizeof proj_pso && memcmp(code, proj_pso, size) == 0;
 }
 
+/* PS1 bytecode does not declare sampler types. These stock pass bindings
+ * keep the library's common variants precompiled. Draws can override them. */
+static uint32_t stock_sampler_targets(const uint8_t *code, uint32_t size, int spotlight)
+{
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (uint32_t i = 0; i < size; ++i) hash = (hash ^ code[i]) * 0x100000001b3ull;
+    switch (hash) {
+    case 0x376973949658a082ull: /* light.shader, ps_atten_dst2 */
+    case 0xfe12da03de6da8e3ull: /* water.shader, teleport_embm_14 */
+    case 0xd0df4ff749c62b9dull: /* water.shader, water_embm_14 */
+        return 2u << 4;
+    case 0xf5b739f2766186ffull: /* skin.shader, skin_PixelSpecTable */
+        return (2u << 4) | (2u << 6);
+    default:
+        return spotlight ? 2u << 4 : 0;
+    }
+}
+
+static const MOJOSHADER_parseData *parse(const uint8_t *code, uint32_t size, uint32_t targets)
+{
+    static const MOJOSHADER_samplerType types[] = {
+        MOJOSHADER_SAMPLER_2D, MOJOSHADER_SAMPLER_CUBE, MOJOSHADER_SAMPLER_VOLUME
+    };
+    MOJOSHADER_samplerMap map[16];
+    unsigned count = 0;
+    for (unsigned s = 0; targets; ++s, targets >>= 2) {
+        unsigned target = targets & 3u;
+        if (target) map[count++] = (MOJOSHADER_samplerMap){ s, types[target - 1] };
+    }
+    return MOJOSHADER_parse(MOJOSHADER_PROFILE_GLSLES3, "main", code, size, NULL, 0,
+                           map, count, NULL, NULL, NULL);
+}
 
 static void fail(char *error, size_t cap, const char *what)
 {
     if (error && cap) snprintf(error, cap, "%s", what);
 }
 
-int pkr_translate(int pixel, const uint8_t *code, uint32_t size, pkr_translation *out, char *error, size_t error_cap)
+static int translate(int pixel, const uint8_t *code, uint32_t size, uint32_t targets,
+                     pkr_translation *out, char *error, size_t error_cap)
 {
     memset(out, 0, sizeof *out);
+    uint8_t *normalized_code = size >= 4 && code[1] >= 2 ? with_full_nrm_writes(code, size) : NULL;
+    const uint8_t *input = normalized_code ? normalized_code : code;
     uint8_t *parse_code = NULL;
     uint32_t parse_size = 0;
-    const MOJOSHADER_parseData *pd = parse(code, size);
+    int spotlight = pixel && is_stock_spotlight(code, size);
+    uint32_t defaults = pixel && size >= 4 && code[1] == 1 ? stock_sampler_targets(code, size, spotlight) : 0;
+    for (unsigned s = 0; s < 32; s += 2)
+        if (!(targets & (3u << s))) targets |= defaults & (3u << s);
+    spotlight = spotlight && (targets & 3u) <= 1;
+    const MOJOSHADER_parseData *pd = parse(input, size, targets);
     if (pd && pd->error_count && strstr(pd->errors[0].error, "without a CTAB")) {
         MOJOSHADER_freeParseData(pd);
-        parse_code = with_synthetic_ctab(code, size, pixel, &parse_size);
-        pd = parse(parse_code, parse_size);
+        parse_code = with_synthetic_ctab(input, size, pixel, &parse_size);
+        pd = parse(parse_code, parse_size, targets);
         out->synthetic_ctab = 1;
     }
     if (!pd || pd->error_count) {
         fail(error, error_cap, pd && pd->error_count ? pd->errors[0].error : "no parse data");
         if (pd) MOJOSHADER_freeParseData(pd);
         free(parse_code);
+        free(normalized_code);
         return 0;
     }
     out->pixel = pixel;
     out->major = pd->major_ver;
     out->minor = pd->minor_ver;
-    char *glsl = patch_common(pd->output, pd, pixel);
+    char *instructions = fix_instructions(pd->output, pd, pixel, code, size);
+    char *glsl = patch_common(instructions, pd, pixel, spotlight);
+    free(instructions);
+    if (!pixel && out->synthetic_ctab) {
+        char *guarded = guard_synthetic_constants(glsl, pd);
+        free(glsl);
+        glsl = guarded;
+    }
+    if (spotlight) {
+        /* tu2_proj_1.vso exports the projector divisor in TEXCOORD0.w. */
+        const char *sample = "texture2D(ps_s0, ps_t0.xy)";
+        if (!strstr(glsl, sample)) {
+            fail(error, error_cap, "unexpected proj.pso stage 0 translation");
+            free(glsl);
+            free(parse_code);
+            free(normalized_code);
+            MOJOSHADER_freeParseData(pd);
+            return 0;
+        }
+        char *projected = replace_all(glsl, sample, "texture2DProj(ps_s0, ps_t0)");
+        free(glsl);
+        glsl = projected;
+    }
     /* Array sizes from MojoShader's own text, where the declaration comes
      * before the register #defines (the patched text moves it into a block). */
     const char *st = pixel ? "ps" : "vs";
@@ -602,8 +1079,20 @@ int pkr_translate(int pixel, const uint8_t *code, uint32_t size, pkr_translation
     out->glsl = final;
     free(glsl);
     free(parse_code);
+    free(normalized_code);
     MOJOSHADER_freeParseData(pd);
     return 1;
+}
+
+int pkr_translate(int pixel, const uint8_t *code, uint32_t size, pkr_translation *out, char *error, size_t error_cap)
+{
+    return translate(pixel, code, size, 0, out, error, error_cap);
+}
+
+int pkr_translate_sampler_variant(const uint8_t *code, uint32_t size, uint32_t targets,
+                                  pkr_translation *out, char *error, size_t error_cap)
+{
+    return translate(1, code, size, targets, out, error, error_cap);
 }
 
 void pkr_translation_free(pkr_translation *t)

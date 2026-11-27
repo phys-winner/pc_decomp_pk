@@ -68,6 +68,7 @@ public final class LauncherActivity extends Activity {
     private int touchSequence;
     private final Set<Integer> refreshPending = new LinkedHashSet<>();
     private static final class FileStatus {
+        final Set<File> unpacked = new LinkedHashSet<>();
         final java.util.Set<Spec.Distribution> ready = new java.util.HashSet<>();
         final java.util.Map<Spec.Part, List<String>> missing = new java.util.HashMap<>();
         String conflict;
@@ -179,6 +180,7 @@ public final class LauncherActivity extends Activity {
                 if (!folder.isDirectory() && !folder.mkdirs()) android.util.Log.i("Launcher", "folder not made yet: " + folder);
             }
             inspectFiles(files);
+            for (File folder : files.unpacked) Install.backfillNoMedia(this, folder);
             return interrupted;
         }, interrupted -> {
             installed = files;
@@ -331,13 +333,15 @@ public final class LauncherActivity extends Activity {
             boolean complete = true;
             for (Spec.Part p : d.parts) {
                 File folder = Install.folder(this, spec, d, p);
-                boolean mounted = !Install.mount(this, d, p).isEmpty()
+                String archive = Install.mount(this, d, p);
+                boolean mounted = !archive.isEmpty()
                     && new File(State.folder(this), "mount-" + d.id + "-" + p.id + ".zmi").isFile();
                 List<String> absent = mounted ? new ArrayList<>() : new ArrayList<>(Install.missing(p, folder));
                 if (Install.ambiguous(this, spec, d, p))
                     absent.add(0, Texts.t(this, Texts.GROUP_PICK) + " " + Install.legacyFolders(this, spec, p));
                 boolean directory = folder.isDirectory();
                 if (absent.isEmpty() && (directory || mounted)) absent.addAll(extraMissing(d, p));
+                if (archive.isEmpty() && directory && absent.isEmpty()) result.unpacked.add(folder);
                 result.missing.put(p, absent);
                 complete &= absent.isEmpty() && (mounted || directory);
                 if (result.conflict == null && directory)
@@ -2248,6 +2252,8 @@ public final class LauncherActivity extends Activity {
                                 dialog.dismiss();
                                 selectOption(o, o.choices.get(which));
                             }).setNegativeButton(Texts.t(this, Texts.CANCEL), null))));
+                    String hint = Texts.of(this, o.hint);
+                    if (!hint.isEmpty()) card.addView(ui.label(hint, 13, ui.muted));
                     continue;
                 }
                 card.addView(ui.label(Texts.of(this, o.title), 15, ui.text));
@@ -2284,7 +2290,7 @@ public final class LauncherActivity extends Activity {
         boolean[] checked = new boolean[fields.length];
         int[] mask = {HudField.read(this, mode)};
         for (HudField field : fields) {
-            names[field.ordinal()] = field.title[Texts.column(this)];
+            names[field.ordinal()] = Texts.pick(Texts.column(this), field.title);
             checked[field.ordinal()] = field.in(mask[0]);
         }
         return ui.show(ui.dialog().setTitle(Texts.t(this, Texts.HUD_SETTINGS))
@@ -2889,11 +2895,16 @@ public final class LauncherActivity extends Activity {
             codes.add(code);
             names.add(new java.util.Locale(code).getDisplayLanguage(new java.util.Locale(code)));
         }
-        ui.show(ui.dialog().setTitle(Texts.t(this, Texts.LANGUAGE)).setItems(names.toArray(new String[0]), (d, which) -> {
-            State.put(this, State.CHOICES, "language", codes.get(which));
-            Texts.reset();
-            recreate();
-        }));
+        String current = State.get(this, State.CHOICES, "language", "");
+        int checked = Math.max(0, codes.indexOf(current));
+        ui.show(ui.dialog().setTitle(Texts.t(this, Texts.LANGUAGE))
+            .setSingleChoiceItems(names.toArray(new String[0]), checked, (d, which) -> {
+                d.dismiss();
+                if (which == checked) return;
+                State.put(this, State.CHOICES, "language", codes.get(which));
+                Texts.reset();
+                recreate();
+            }));
     }
 
     /** License texts the APK carries: port.json "licenses" (asset files with their titles, and

@@ -42,7 +42,8 @@ typedef struct pkr_lib_map { uint16_t dst, reg, count; } pkr_lib_map;   /* packe
 typedef struct pkr_lib_builtin { const char *name; uint32_t gles, spv, spv_words; } pkr_lib_builtin;
 enum { PKR_BUILTIN_FF_VS, PKR_BUILTIN_FF_PS, PKR_BUILTIN_PRESENT_VS, PKR_BUILTIN_PRESENT_PS,
        PKR_BUILTIN_FSR_VS, PKR_BUILTIN_FSR_EASU, PKR_BUILTIN_FSR_RCAS,
-       PKR_BUILTIN_HIT_VS, PKR_BUILTIN_HIT_REDUCE_PS, PKR_BUILTIN_HIT_BLEND_PS, PKR_BUILTIN_COUNT };
+       PKR_BUILTIN_HIT_VS, PKR_BUILTIN_HIT_REDUCE_PS, PKR_BUILTIN_HIT_BLEND_PS,
+       PKR_BUILTIN_PRESENT_GAMMA_PS, PKR_BUILTIN_COUNT };
 
 /* Effects (fx_2_0): what D3DX would have read from the .fxo at run time. */
 typedef struct pkr_lib_anno { const char *name; const char *string; } pkr_lib_anno;
@@ -99,6 +100,7 @@ uint64_t pkr_fnv64(const void *data, uint32_t size);
  * on the device (cached by hash; NULL only when the bytecode cannot be
  * translated). debug.pk.shaderlib=runtime translates every shader. */
 const pkr_lib_shader *pkr_lib_shader_for(int pixel, const uint8_t *code, uint32_t size);
+const pkr_lib_shader *pkr_lib_sampler_variant(const pkr_lib_shader *base, const uint8_t *code, uint32_t targets);
 
 /* An effect as the native effect runtime reads it: the library's tables, or
  * tables parsed on the device from the .fxo (a mod). Indices in the records

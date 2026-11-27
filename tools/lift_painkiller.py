@@ -604,6 +604,106 @@ def wrap_engine_input(directory):
     wrap_engine_native(directory, INPUT_TICK)
     wrap_engine_menu(directory)
     wrap_engine_scopes(directory)
+    wrap_engine_hud_rotation(directory)
+    wrap_engine_chapter_map_labels(directory)
+
+
+def wrap_engine_hud_rotation(directory):
+    """Route HUD.DrawQuadRotated through a pixel-space version of the shared quad draw."""
+    signature = "void sub_1008F3C0(void) {"
+    aspect_store = (
+        "    { float _v = (float)fp_pop(); *(float*)ADDR(esp + 0x34) = _v; }"
+        " /* 0x1008F41C: fstp dword ptr [esp + 0x34] */"
+    )
+    rotation = (
+        "    RECOMP_CALL(sub_10001D80); /* 0x1008FC2E: call 0x10001d80 */\n"
+        "    RECOMP_FLAGS_IN();"
+    )
+    lua_call = "    RECOMP_CALL(sub_1008F3C0); /* 0x10127319: call 0x1008f3c0 */"
+    patches = (
+        (signature, (
+            "static void draw_rotated_quad(int hud_pixel_space);\n\n"
+            "void sub_1008F3C0(void) { draw_rotated_quad(0); }\n"
+            "void pk_hud_draw_rotated_quad(void) { draw_rotated_quad(1); }\n\n"
+            "static void draw_rotated_quad(int hud_pixel_space) {"
+        )),
+        # Reuse the engine's 0.75 * viewport width / height before ESP moves.
+        (aspect_store, aspect_store + "\n    const float hud_aspect = MEMF(esp + 0x34);"),
+        (rotation, rotation + (
+            "\n    if (hud_pixel_space && hud_aspect > 0.0f) {\n"
+            "        /* Compensate for the X scale around the row-vector rotation. */\n"
+            "        MEMF(eax + 4) *= hud_aspect;\n"
+            "        MEMF(eax + 16) /= hud_aspect;\n"
+            "    }"
+        )),
+        (lua_call, (
+            "    extern void pk_hud_draw_rotated_quad(void);\n"
+            "    RECOMP_CALL(pk_hud_draw_rotated_quad); /* 0x10127319: call 0x1008f3c0 */"
+        )),
+    )
+    apply_engine_patches(directory, patches, "HUD rotation")
+
+
+def wrap_engine_chapter_map_labels(directory):
+    """Keep the map label's font metrics in the artwork's 1024x768 coordinates."""
+    map_labels = "void sub_100438D0(void) {"
+    font_draw = "void sub_1008D5C0(void) {"
+    font_size = "    _st[0] *= _st[1]; /* 0x10090D03: fmul st(1) */"
+    line_height = "    RECOMP_FLAGS_IN();\n    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);\n    ebx = 0; /* 0x100439D8: xor ebx, ebx */"
+    glyph_scales = "L_1008D9F9:\n    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);"
+    newline_advance = "    eax = MEM32(eax); /* 0x1008DA33: mov eax, dword ptr [eax] */"
+    patches = (
+        (map_labels, (
+            "void sub_100438D0_lifted(void);\n"
+            "void sub_100438D0(void) {\n"
+            "    extern _Thread_local int pk_chapter_map_labels;\n"
+            "    ++pk_chapter_map_labels;\n"
+            "    sub_100438D0_lifted();\n"
+            "    --pk_chapter_map_labels;\n"
+            "}\n\n"
+            "void sub_100438D0_lifted(void) {"
+        )),
+        (font_draw, "_Thread_local int pk_chapter_map_labels;\n\n" + font_draw),
+        # The font selector normally scales the requested size by the mean of W/1024
+        # and H/768. Keep the reference font so its metrics are only scaled once.
+        (font_size, "    if (!pk_chapter_map_labels) {\n" + font_size + "\n    }"),
+        (line_height, line_height.replace(
+            "    _flag_a", "    eax = (uint32_t)(int32_t)((int32_t)eax * (MEMF(0x103E9DEC) / 768.0f));\n    _flag_a", 1
+        )),
+        (glyph_scales, glyph_scales.replace(
+            "    _flag_a",
+            "    if (pk_chapter_map_labels) {\n"
+            "        MEMF(esp + 0x34) *= MEMF(0x103E9DE8) / 1024.0f;\n"
+            "        MEMF(esp + 0x2C) *= MEMF(0x103E9DEC) / 768.0f;\n"
+            "    }\n"
+            "    _flag_a", 1
+        )),
+        (newline_advance, newline_advance + (
+            "\n    if (pk_chapter_map_labels)\n"
+            "        eax = (uint32_t)(int32_t)((int32_t)eax * (MEMF(0x103E9DEC) / 768.0f));"
+        )),
+    )
+    apply_engine_patches(directory, patches, "chapter map labels")
+
+
+def apply_engine_patches(directory, patches, description):
+    found = dict.fromkeys((old for old, _ in patches), 0)
+    for path in sorted(directory.glob("functions_*.c")):
+        original = path.read_text(encoding="utf-8")
+        text = original
+        for old, new in patches:
+            count = text.count(new)
+            if not count:
+                count = text.count(old)
+                if count == 1:
+                    text = text.replace(old, new, 1)
+            found[old] += count
+        if text != original:
+            path.write_text(text, encoding="utf-8")
+            print(f"wrapped {description} in {path.name}", flush=True)
+    invalid = [old for old, n in found.items() if n != 1]
+    if invalid:
+        raise SystemExit(f"{description} patch sites missing or duplicated: {invalid}")
 
 
 def wrap_engine_scopes(directory):

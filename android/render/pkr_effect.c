@@ -91,11 +91,17 @@ static const pkr_lib_technique *tech_desc(const fx_effect *e, uint32_t t) { retu
 static const pkr_lib_pass *pass_desc(const fx_effect *e, uint32_t p) { return &e->lib->passes[e->pass_base + p]; }
 
 /* ------------------------------------------------------------- constants */
-static pkr_shader *shader_of(fx_effect *e, int lib_index)
+static pkr_shader *shader_of(fx_effect *e, int lib_index, uint32_t offset)
 {
     if (!e->lib || lib_index < 0 || (uint32_t)lib_index >= e->lib->shader_count) return NULL;
     if (!e->shaders) e->shaders = (pkr_shader **)calloc(e->lib->shader_count, sizeof *e->shaders);
-    if (!e->shaders[lib_index]) e->shaders[lib_index] = pkr_shader_from_library(e->lib->shaders[lib_index]);
+    if (!e->shaders[lib_index]) {
+        const pkr_lib_shader *lib = e->lib->shaders[lib_index];
+        uint32_t va = e->data + offset;
+        const uint8_t *code = offset && va >= e->data && void_vm_readable(va, lib->size)
+                            ? (const uint8_t *)GPTR(va) : NULL;
+        e->shaders[lib_index] = pkr_shader_from_library(lib, code);
+    }
     return e->shaders[lib_index];
 }
 
@@ -156,8 +162,8 @@ static void upload_constant(fx_effect *e, int pixel, const pkr_lib_const *c)
 static void apply_pass(fx_effect *e, const pkr_lib_pass *pass)
 {
     if (!pkr_dev) return;
-    if (pass->vs >= 0) pkr_set_vs(pkr_dev, shader_of(e, pass->vs));
-    if (pass->ps >= 0) pkr_set_ps(pkr_dev, shader_of(e, pass->ps));
+    if (pass->vs >= 0) pkr_set_vs(pkr_dev, shader_of(e, pass->vs, pass->vs_off));
+    if (pass->ps >= 0) pkr_set_ps(pkr_dev, shader_of(e, pass->ps, pass->ps_off));
     for (uint32_t i = 0; i < pass->vs_count; ++i) upload_constant(e, 0, &e->lib->consts[pass->vs_first + i]);
     for (uint32_t i = 0; i < pass->ps_count; ++i) upload_constant(e, 1, &e->lib->consts[pass->ps_first + i]);
 }

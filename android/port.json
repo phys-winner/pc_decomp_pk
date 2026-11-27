@@ -5,15 +5,28 @@
     "title": "Painkiller",
     "subtitle": {
       "en": "Painkiller Black Edition ARM64",
-      "ru": "Painkiller Black Edition ARM64"
+      "ru": "Painkiller Black Edition ARM64",
+      "de": "Painkiller Black Edition ARM64",
+      "fr": "Painkiller Black Edition ARM64",
+      "it": "Painkiller Black Edition ARM64",
+      "es": "Painkiller Black Edition ARM64",
+      "cs": "Painkiller Black Edition ARM64",
+      "pl": "Painkiller Black Edition ARM64"
     },
     "logTag": "painkiller",
     "storage": "Painkiller",
+    "hooks": "org.painkiller.port.GameLanguage",
     "gogInstaller": "libinnoextract.so",
     "github": "phys-winner/pc_decomp_pk",
     "languages": [
       "en",
-      "ru"
+      "ru",
+      "de",
+      "fr",
+      "it",
+      "es",
+      "pl",
+      "cs"
     ],
     "allFilesAccess": true,
     "localNetwork": true,
@@ -123,7 +136,13 @@
     ],
     "hint": {
       "en": "ASTC 4x4 keeps more detail; ETC2 takes less space for opaque textures and works on every OpenGL ES 3 GPU. Both replace decoding DXT on the CPU and use a quarter of the memory or less. The cache is a separate file you can delete; the game's files are not changed.",
-      "ru": "ASTC 4x4 лучше сохраняет детали; ETC2 занимает меньше места для непрозрачных текстур и работает на любом GPU с OpenGL ES 3. Оба варианта заменяют декодирование DXT на процессоре и занимают в памяти четверть объёма или меньше. Кэш — отдельный файл, его можно удалить; файлы игры не изменяются."
+      "ru": "ASTC 4x4 лучше сохраняет детали; ETC2 занимает меньше места для непрозрачных текстур и работает на любом GPU с OpenGL ES 3. Оба варианта заменяют декодирование DXT на процессоре и занимают в памяти четверть объёма или меньше. Кэш — отдельный файл, его можно удалить; файлы игры не изменяются.",
+      "de": "ASTC 4x4 erhält mehr Details. ETC2 spart bei undurchsichtigen Texturen Platz und läuft auf jeder OpenGL-ES-3-GPU. Beide ersetzen die DXT-Dekodierung auf der CPU und brauchen höchstens ein Viertel des Speichers. Der Cache ist eine separate, löschbare Datei. Die Spieldateien bleiben unverändert.",
+      "fr": "ASTC 4x4 conserve plus de détails. ETC2 prend moins de place pour les textures opaques et fonctionne sur tous les GPU OpenGL ES 3. Les deux remplacent le décodage DXT par le processeur et utilisent au plus un quart de la mémoire. Le cache est un fichier séparé que vous pouvez supprimer. Les fichiers du jeu restent intacts.",
+      "it": "ASTC 4x4 conserva più dettagli. ETC2 occupa meno spazio con le texture opache e funziona su tutte le GPU OpenGL ES 3. Entrambi evitano la decodifica DXT sulla CPU e usano al massimo un quarto della memoria. La cache è un file separato che puoi eliminare. I file di gioco restano intatti.",
+      "es": "ASTC 4x4 conserva más detalles. ETC2 ocupa menos espacio con texturas opacas y funciona en cualquier GPU con OpenGL ES 3. Ambos sustituyen la decodificación DXT en la CPU y usan como mucho una cuarta parte de la memoria. La caché es un archivo independiente que se puede borrar. Los archivos del juego se conservan intactos.",
+      "cs": "ASTC 4x4 zachová více detailů. ETC2 zabere u neprůhledných textur méně místa a funguje na každém GPU s OpenGL ES 3. Oba formáty nahrazují dekódování DXT na procesoru a využijí nejvýše čtvrtinu paměti. Mezipaměť je samostatný soubor, který lze smazat. Herní soubory se nemění.",
+      "pl": "ASTC 4x4 zachowuje więcej szczegółów. ETC2 zajmuje mniej miejsca przy nieprzezroczystych teksturach i działa na każdym GPU z OpenGL ES 3. Oba formaty zastępują dekodowanie DXT na CPU i zajmują najwyżej jedną czwartą pamięci. Pamięć podręczna to osobny plik, który można usunąć. Pliki gry pozostają bez zmian."
     }
   },
   "distributions": [
@@ -143,7 +162,13 @@
           "id": "game",
           "title": {
             "en": "Game files",
-            "ru": "Файлы игры"
+            "ru": "Файлы игры",
+            "de": "Spieldateien",
+            "fr": "Fichiers du jeu",
+            "it": "File di gioco",
+            "es": "Archivos del juego",
+            "cs": "Soubory hry",
+            "pl": "Pliki gry"
           },
           "folder": "{storage}/game",
           "marker": "Bin/Painkiller.exe",
@@ -186,7 +211,13 @@
         "title": "OpenGL ES",
         "description": {
           "en": "The port's native OpenGL ES renderer. Requires OpenGL ES 3.1.",
-          "ru": "Нативный рендерер порта на OpenGL ES. Требуется OpenGL ES 3.1."
+          "ru": "Нативный рендерер порта на OpenGL ES. Требуется OpenGL ES 3.1.",
+          "de": "Nativer OpenGL-ES-Renderer des Ports. Benötigt OpenGL ES 3.1.",
+          "fr": "Moteur de rendu OpenGL ES natif du port. Nécessite OpenGL ES 3.1.",
+          "it": "Renderer OpenGL ES nativo del port. Richiede OpenGL ES 3.1.",
+          "es": "Motor gráfico nativo del port con OpenGL ES. Requiere OpenGL ES 3.1.",
+          "cs": "Nativní vykreslování portu přes OpenGL ES. Vyžaduje OpenGL ES 3.1.",
+          "pl": "Natywny renderer portu oparty na OpenGL ES. Wymaga OpenGL ES 3.1."
         }
       },
       {
@@ -203,7 +234,13 @@
         ],
         "description": {
           "en": "The port's native Vulkan renderer on the system driver. Requires Vulkan 1.0.",
-          "ru": "Нативный рендерер порта на Vulkan с системным драйвером. Требуется Vulkan 1.0."
+          "ru": "Нативный рендерер порта на Vulkan с системным драйвером. Требуется Vulkan 1.0.",
+          "de": "Nativer Vulkan-Renderer des Ports mit Systemtreiber. Benötigt Vulkan 1.0.",
+          "fr": "Moteur de rendu Vulkan natif du port avec le pilote système. Nécessite Vulkan 1.0.",
+          "it": "Renderer Vulkan nativo del port con il driver di sistema. Richiede Vulkan 1.0.",
+          "es": "Motor gráfico Vulkan nativo del port con el controlador del sistema. Requiere Vulkan 1.0.",
+          "cs": "Nativní vykreslování portu přes Vulkan se systémovým ovladačem. Vyžaduje Vulkan 1.0.",
+          "pl": "Natywny renderer Vulkan portu ze sterownikiem systemowym. Wymaga Vulkan 1.0."
         }
       },
       {
@@ -238,7 +275,13 @@
         ],
         "description": {
           "en": "The native Vulkan renderer on Mesa Turnip for Adreno 6xx/7xx, or on a driver you import. It samples the game's DXT textures directly.",
-          "ru": "Нативный рендерер Vulkan на Mesa Turnip для Adreno 6xx/7xx или на импортированном вами драйвере. Читает DXT-текстуры игры напрямую."
+          "ru": "Нативный рендерер Vulkan на Mesa Turnip для Adreno 6xx/7xx или на импортированном вами драйвере. Читает DXT-текстуры игры напрямую.",
+          "de": "Nativer Vulkan-Renderer mit Mesa Turnip für Adreno 6xx/7xx oder einem importierten Treiber. Liest die DXT-Texturen des Spiels direkt.",
+          "fr": "Moteur de rendu Vulkan natif avec Mesa Turnip pour Adreno 6xx/7xx ou un pilote importé. Lit directement les textures DXT du jeu.",
+          "it": "Renderer Vulkan nativo con Mesa Turnip per Adreno 6xx/7xx o con un driver importato. Legge direttamente le texture DXT del gioco.",
+          "es": "Motor gráfico Vulkan nativo con Mesa Turnip para Adreno 6xx/7xx o un controlador importado. Lee directamente las texturas DXT del juego.",
+          "cs": "Nativní vykreslování přes Vulkan s Mesa Turnip pro Adreno 6xx/7xx nebo s importovaným ovladačem. Čte přímo textury DXT ze hry.",
+          "pl": "Natywny renderer Vulkan z Mesa Turnip dla Adreno 6xx/7xx lub z zaimportowanym sterownikiem. Odczytuje tekstury DXT gry bezpośrednio."
         }
       },
       {
@@ -269,7 +312,13 @@
         ],
         "description": {
           "en": "The native Vulkan renderer on Mesa PanVK for compatible Mali GPUs, or on a driver you import. It samples the game's DXT textures directly. On the Lenovo TB373FU and the Redmi Note 8 Pro it draws into linear window buffers (a fix for corrupted frames found in other ports).",
-          "ru": "Нативный рендерер Vulkan на Mesa PanVK для совместимых Mali или на импортированном вами драйвере. Читает DXT-текстуры игры напрямую. На Lenovo TB373FU и Redmi Note 8 Pro выводит кадр в линейные буферы окна (исправление искажённых кадров из других портов)."
+          "ru": "Нативный рендерер Vulkan на Mesa PanVK для совместимых Mali или на импортированном вами драйвере. Читает DXT-текстуры игры напрямую. На Lenovo TB373FU и Redmi Note 8 Pro выводит кадр в линейные буферы окна (исправление искажённых кадров из других портов).",
+          "de": "Nativer Vulkan-Renderer mit Mesa PanVK für kompatible Mali-GPUs oder einem importierten Treiber. Liest DXT-Texturen direkt. Auf Lenovo TB373FU und Redmi Note 8 Pro nutzt er lineare Fensterpuffer, um Bildfehler zu vermeiden.",
+          "fr": "Moteur de rendu Vulkan natif avec Mesa PanVK pour GPU Mali compatibles ou avec un pilote importé. Lit directement les textures DXT. Sur Lenovo TB373FU et Redmi Note 8 Pro, il utilise des tampons de fenêtre linéaires pour éviter les images corrompues.",
+          "it": "Renderer Vulkan nativo con Mesa PanVK per GPU Mali compatibili o con un driver importato. Legge direttamente le texture DXT. Su Lenovo TB373FU e Redmi Note 8 Pro usa buffer di finestra lineari per evitare frame corrotti.",
+          "es": "Motor gráfico Vulkan nativo con Mesa PanVK para GPU Mali compatibles o un controlador importado. Lee directamente las texturas DXT. En Lenovo TB373FU y Redmi Note 8 Pro usa búferes de ventana lineales para evitar imágenes dañadas.",
+          "cs": "Nativní vykreslování přes Vulkan s Mesa PanVK pro kompatibilní GPU Mali nebo s importovaným ovladačem. Čte přímo textury DXT. Na Lenovo TB373FU a Redmi Note 8 Pro používá lineární vyrovnávací paměti okna, aby zabránilo poškození snímků.",
+          "pl": "Natywny renderer Vulkan z Mesa PanVK dla zgodnych GPU Mali lub z zaimportowanym sterownikiem. Odczytuje tekstury DXT bezpośrednio. Na Lenovo TB373FU i Redmi Note 8 Pro używa liniowych buforów okna, aby uniknąć uszkodzonych klatek."
         }
       }
     ]
@@ -281,7 +330,13 @@
         "part": "game",
         "title": {
           "en": "GOG installer leftovers (uninstaller, GOG Galaxy files, icons, web cache)",
-          "ru": "Остатки установщика GOG (деинсталлятор, файлы GOG Galaxy, значки, веб-кэш)"
+          "ru": "Остатки установщика GOG (деинсталлятор, файлы GOG Galaxy, значки, веб-кэш)",
+          "de": "Reste des GOG-Installers (Deinstallation, GOG-Galaxy-Dateien, Symbole, Webcache)",
+          "fr": "Fichiers résiduels de l’installateur GOG (désinstalleur, fichiers GOG Galaxy, icônes, cache web)",
+          "it": "Residui dell’installer GOG (programma di disinstallazione, file di GOG Galaxy, icone, cache web)",
+          "es": "Restos del instalador de GOG (desinstalador, archivos de GOG Galaxy, iconos y caché web)",
+          "cs": "Zbytky instalátoru GOG (odinstalátor, soubory GOG Galaxy, ikony, webová mezipaměť)",
+          "pl": "Pozostałości instalatora GOG (deinstalator, pliki GOG Galaxy, ikony, pamięć podręczna WWW)"
         },
         "globs": [
           "unins*",
@@ -298,7 +353,13 @@
         "part": "game",
         "title": {
           "en": "Manuals and readme (Docs)",
-          "ru": "Руководства и readme (Docs)"
+          "ru": "Руководства и readme (Docs)",
+          "de": "Handbücher und Readme-Dateien (Docs)",
+          "fr": "Manuels et fichiers lisez-moi (Docs)",
+          "it": "Manuali e file leggimi (Docs)",
+          "es": "Manuales y archivos léeme (Docs)",
+          "cs": "Příručky a soubory readme (Docs)",
+          "pl": "Instrukcje i pliki readme (Docs)"
         },
         "globs": [
           "Docs/"
@@ -309,7 +370,13 @@
         "part": "game",
         "title": {
           "en": "Level editor and model exporters (Windows only)",
-          "ru": "Редактор уровней и экспортёры моделей (только для Windows)"
+          "ru": "Редактор уровней и экспортёры моделей (только для Windows)",
+          "de": "Leveleditor und Modellexporter (nur Windows)",
+          "fr": "Éditeur de niveaux et exportateurs de modèles (Windows uniquement)",
+          "it": "Editor di livelli e strumenti di esportazione dei modelli (solo Windows)",
+          "es": "Editor de niveles y exportadores de modelos (solo Windows)",
+          "cs": "Editor úrovní a exportéry modelů (pouze Windows)",
+          "pl": "Edytor poziomów i eksportery modeli (tylko Windows)"
         },
         "globs": [
           "Bin/Editor/",
@@ -321,10 +388,160 @@
   "hints": {
     "gameFiles": {
       "en": "Game files: choose the installed GOG Painkiller Black Edition folder, a ZIP, or an offline setup EXE with all adjacent BIN files (English or Russian). The port accepts only this edition's files; Data/Movies (videos) is optional.",
-      "ru": "Файлы игры: выберите папку установленной Painkiller Black Edition из GOG, ZIP или EXE офлайн-установщика со всеми соседними BIN-файлами (английская или русская версия). Порт принимает файлы только этого издания; Data/Movies (видеоролики) необязательна."
+      "ru": "Файлы игры: выберите папку установленной Painkiller Black Edition из GOG, ZIP или EXE офлайн-установщика со всеми соседними BIN-файлами (английская или русская версия). Порт принимает файлы только этого издания; Data/Movies (видеоролики) необязательна.",
+      "de": "Wähle den installierten Ordner von GOG Painkiller Black Edition, eine ZIP-Datei oder den Offline-Installer (EXE und alle BIN-Dateien daneben). Unterstützt wird nur diese Edition auf Englisch oder Russisch. Data/Movies (Videos) ist optional.",
+      "fr": "Choisissez le dossier installé de Painkiller Black Edition (GOG), un ZIP ou l’installateur hors ligne EXE avec tous ses fichiers BIN à côté. Seule cette édition, en anglais ou en russe, est compatible. Data/Movies (vidéos) est facultatif.",
+      "it": "Scegli la cartella installata di Painkiller Black Edition (GOG), uno ZIP o l’installer offline EXE con tutti i file BIN accanto. È supportata solo questa edizione in inglese o russo. Data/Movies (filmati) è facoltativa.",
+      "es": "Elige la carpeta instalada de Painkiller Black Edition (GOG), un ZIP o el instalador sin conexión EXE con todos sus BIN al lado. Solo se admite esta edición en inglés o ruso. Data/Movies (vídeos) es opcional.",
+      "cs": "Vyberte složku s nainstalovanou hrou Painkiller Black Edition z GOG, ZIP nebo offline instalátor EXE se všemi soubory BIN vedle něj. Port přijímá pouze tuto edici v angličtině nebo ruštině. Složka Data/Movies (videa) je volitelná.",
+      "pl": "Wybierz folder z zainstalowaną grą Painkiller Black Edition z GOG, plik ZIP lub instalator offline EXE ze wszystkimi plikami BIN obok. Port obsługuje tylko tę edycję po angielsku lub rosyjsku. Folder Data/Movies (filmy) jest opcjonalny."
     }
   },
   "options": [
+    {
+      "key": "game_language",
+      "type": "choice",
+      "default": "system",
+      "title": {
+        "en": "Game language",
+        "ru": "Язык игры",
+        "de": "Spielsprache",
+        "fr": "Langue du jeu",
+        "it": "Lingua del gioco",
+        "es": "Idioma del juego",
+        "cs": "Jazyk hry",
+        "pl": "Język gry"
+      },
+      "hint": {
+        "en": "System uses the device language. Changes apply the next time the game starts.",
+        "ru": "Системный вариант использует язык устройства. Изменения вступят в силу при следующем запуске игры.",
+        "de": "System verwendet die Gerätesprache. Änderungen gelten ab dem nächsten Spielstart.",
+        "fr": "Système utilise la langue de l’appareil. Les changements s’appliquent au prochain lancement du jeu.",
+        "it": "Sistema usa la lingua del dispositivo. Le modifiche si applicano al prossimo avvio del gioco.",
+        "es": "Sistema usa el idioma del dispositivo. Los cambios se aplican la próxima vez que se inicia el juego.",
+        "cs": "Volba Podle systému používá jazyk zařízení. Změny se projeví při příštím spuštění hry.",
+        "pl": "Opcja Systemowy używa języka urządzenia. Zmiany zaczną obowiązywać przy następnym uruchomieniu gry."
+      },
+      "choices": [
+        {
+          "value": "system",
+          "title": {
+            "en": "System",
+            "ru": "Системный",
+            "de": "System",
+            "fr": "Système",
+            "it": "Sistema",
+            "es": "Sistema",
+            "cs": "Podle systému",
+            "pl": "Systemowy"
+          }
+        },
+        {
+          "value": "en",
+          "title": {
+            "en": "English",
+            "ru": "Английский",
+            "de": "Englisch",
+            "fr": "Anglais",
+            "it": "Inglese",
+            "es": "Inglés",
+            "cs": "Angličtina",
+            "pl": "Angielski"
+          }
+        },
+        {
+          "value": "ru",
+          "title": {
+            "en": "Russian",
+            "ru": "Русский",
+            "de": "Russisch",
+            "fr": "Russe",
+            "it": "Russo",
+            "es": "Ruso",
+            "cs": "Ruština",
+            "pl": "Rosyjski"
+          }
+        },
+        {
+          "value": "de",
+          "title": {
+            "en": "German",
+            "ru": "Немецкий",
+            "de": "Deutsch",
+            "fr": "Allemand",
+            "it": "Tedesco",
+            "es": "Alemán",
+            "cs": "Němčina",
+            "pl": "Niemiecki"
+          }
+        },
+        {
+          "value": "fr",
+          "title": {
+            "en": "French",
+            "ru": "Французский",
+            "de": "Französisch",
+            "fr": "Français",
+            "it": "Francese",
+            "es": "Francés",
+            "cs": "Francouzština",
+            "pl": "Francuski"
+          }
+        },
+        {
+          "value": "it",
+          "title": {
+            "en": "Italian",
+            "ru": "Итальянский",
+            "de": "Italienisch",
+            "fr": "Italien",
+            "it": "Italiano",
+            "es": "Italiano",
+            "cs": "Italština",
+            "pl": "Włoski"
+          }
+        },
+        {
+          "value": "es",
+          "title": {
+            "en": "Spanish",
+            "ru": "Испанский",
+            "de": "Spanisch",
+            "fr": "Espagnol",
+            "it": "Spagnolo",
+            "es": "Español",
+            "cs": "Španělština",
+            "pl": "Hiszpański"
+          }
+        },
+        {
+          "value": "pl",
+          "title": {
+            "en": "Polish",
+            "ru": "Польский",
+            "de": "Polnisch",
+            "fr": "Polonais",
+            "it": "Polacco",
+            "es": "Polaco",
+            "cs": "Polština",
+            "pl": "Polski"
+          }
+        },
+        {
+          "value": "cs",
+          "title": {
+            "en": "Czech",
+            "ru": "Чешский",
+            "de": "Tschechisch",
+            "fr": "Tchèque",
+            "it": "Ceco",
+            "es": "Checo",
+            "cs": "Čeština",
+            "pl": "Czeski"
+          }
+        }
+      ]
+    },
     {
       "key": "adpf",
       "type": "bool",
@@ -333,13 +550,21 @@
         "en": "Performance hints (ADPF)",
         "ru": "Подсказки производительности (ADPF)",
         "de": "Leistungshinweise (ADPF)",
-        "pl": "Wskazówki wydajności (ADPF)"
+        "pl": "Wskazówki wydajności (ADPF)",
+        "fr": "Indications de performance (ADPF)",
+        "it": "Indicazioni prestazioni (ADPF)",
+        "es": "Sugerencias de rendimiento (ADPF)",
+        "cs": "Pokyny k výkonu (ADPF)"
       },
       "hint": {
         "en": "Reports frame work to Android performance hints on supported devices. Turn off if the device overheats or frame times become unstable. Applies at the next game start.",
         "ru": "Передаёт Android время работы кадра через ADPF на поддерживаемых устройствах. Выключите при перегреве или нестабильном времени кадров. Применяется при следующем запуске игры.",
         "de": "Meldet die Bildarbeitszeit an Android auf unterstützten Geräten. Bei Überhitzung oder unruhigen Bildzeiten ausschalten. Gilt ab dem nächsten Spielstart.",
-        "pl": "Przekazuje Androidowi czas pracy klatki na obsługiwanych urządzeniach. Wyłącz przy przegrzewaniu lub niestabilnym czasie klatek. Działa od następnego uruchomienia gry."
+        "pl": "Przekazuje Androidowi czas pracy klatki na obsługiwanych urządzeniach. Wyłącz przy przegrzewaniu lub niestabilnym czasie klatek. Działa od następnego uruchomienia gry.",
+        "fr": "Indique à Android le temps de traitement des images sur les appareils compatibles. Désactivez en cas de surchauffe ou de temps d’image instables. Appliqué au prochain lancement.",
+        "it": "Segnala ad Android i tempi di elaborazione dei frame sui dispositivi compatibili. Disattiva in caso di surriscaldamento o tempi instabili. Si applica al prossimo avvio.",
+        "es": "Informa a Android del tiempo de trabajo por fotograma en dispositivos compatibles. Desactívalo si hay sobrecalentamiento o tiempos de fotograma inestables. Se aplica al volver a iniciar el juego.",
+        "cs": "Na podporovaných zařízeních hlásí Androidu dobu zpracování snímků. Vypněte při přehřívání nebo kolísavých časech snímků. Platí od příštího spuštění hry."
       }
     },
     {
@@ -348,11 +573,23 @@
       "default": "1",
       "title": {
         "en": "Fix Compilation: fixes",
-        "ru": "Fix Compilation: исправления"
+        "ru": "Fix Compilation: исправления",
+        "de": "Fix Compilation: Korrekturen",
+        "fr": "Fix Compilation : correctifs",
+        "it": "Fix Compilation: correzioni",
+        "es": "Fix Compilation: correcciones",
+        "cs": "Fix Compilation: opravy",
+        "pl": "Fix Compilation: poprawki"
       },
       "hint": {
         "en": "Randomguy7's Painkiller Fix Compilation v4.4 (ModDB), carried by the port: fixes of crashes, monster states, sounds and texts that leave the balance as it is.",
-        "ru": "Painkiller Fix Compilation v4.4 от Randomguy7 (ModDB), входит в порт: исправления вылетов, состояний монстров, звуков и текстов без изменения баланса."
+        "ru": "Painkiller Fix Compilation v4.4 от Randomguy7 (ModDB), входит в порт: исправления вылетов, состояний монстров, звуков и текстов без изменения баланса.",
+        "de": "Enthaltene Painkiller Fix Compilation v4.4 von Randomguy7 (ModDB). Behebt Abstürze und Fehler bei Monsterzuständen, Geräuschen und Texten. Die Spielbalance bleibt gleich.",
+        "fr": "Painkiller Fix Compilation v4.4 de Randomguy7 (ModDB), incluse dans le port. Corrige des plantages et des problèmes d’état des monstres, de son et de texte sans toucher à l’équilibrage.",
+        "it": "Painkiller Fix Compilation v4.4 di Randomguy7 (ModDB), inclusa nel port. Corregge crash e problemi con stati dei mostri, audio e testi senza cambiare il bilanciamento.",
+        "es": "Painkiller Fix Compilation v4.4 de Randomguy7 (ModDB), incluida en el port. Corrige cierres y problemas con estados de monstruos, sonidos y textos sin cambiar el equilibrio.",
+        "cs": "Port obsahuje Painkiller Fix Compilation v4.4 od Randomguy7 (ModDB). Opravuje pády a chyby v chování nestvůr, zvucích a textech bez změny vyvážení.",
+        "pl": "Port zawiera Painkiller Fix Compilation v4.4 autorstwa Randomguy7 (ModDB). Naprawia awarie i błędy stanów potworów, dźwięków oraz tekstów bez zmiany balansu."
       }
     },
     {
@@ -361,11 +598,23 @@
       "default": "0",
       "title": {
         "en": "Fix Compilation: balance and gameplay",
-        "ru": "Fix Compilation: баланс и геймплей"
+        "ru": "Fix Compilation: баланс и геймплей",
+        "de": "Fix Compilation: Spielbalance und Gameplay",
+        "fr": "Fix Compilation : équilibrage et gameplay",
+        "it": "Fix Compilation: bilanciamento e gameplay",
+        "es": "Fix Compilation: equilibrio y jugabilidad",
+        "cs": "Fix Compilation: vyvážení a hratelnost",
+        "pl": "Fix Compilation: balans i rozgrywka"
       },
       "hint": {
         "en": "The changes of its unofficial patch 1.65: item and monster positions on the levels, Tarot cards, weapons, statistics. Changes the game's version to 1.65; better for a new game. Online servers that check scripts may refuse it.",
-        "ru": "Изменения её неофициального патча 1.65: расстановка предметов и монстров на уровнях, карты Таро, оружие, статистика. Меняет версию игры на 1.65; лучше для новой игры. Сетевые серверы, проверяющие скрипты, могут не пустить."
+        "ru": "Изменения её неофициального патча 1.65: расстановка предметов и монстров на уровнях, карты Таро, оружие, статистика. Меняет версию игры на 1.65; лучше для новой игры. Сетевые серверы, проверяющие скрипты, могут не пустить.",
+        "de": "Änderungen aus dem inoffiziellen Patch 1.65 an Gegenständen und Monstern in den Levels, Tarotkarten, Waffen und Werten. Setzt die Spielversion auf 1.65. Für neue Partien empfohlen. Server mit Skriptprüfung können die Verbindung ablehnen.",
+        "fr": "Applique le patch non officiel 1.65 : placement des objets et monstres, cartes de tarot, armes et statistiques. Le jeu passe en version 1.65. Préférez une nouvelle partie. Les serveurs qui vérifient les scripts peuvent refuser la connexion.",
+        "it": "Applica le modifiche della patch non ufficiale 1.65: posizione di oggetti e mostri, carte dei tarocchi, armi e statistiche. Porta il gioco alla versione 1.65. Consigliata una nuova partita. I server che controllano gli script potrebbero rifiutare la connessione.",
+        "es": "Aplica los cambios del parche no oficial 1.65: posiciones de objetos y monstruos, cartas del tarot, armas y estadísticas. Cambia el juego a la versión 1.65. Se recomienda empezar una partida nueva. Los servidores que comprueban los scripts pueden rechazar la conexión.",
+        "cs": "Použije změny z neoficiálního patche 1.65: rozmístění předmětů a nestvůr, tarotové karty, zbraně a statistiky. Verze hry se změní na 1.65. Vhodnější pro novou hru. Servery s kontrolou skriptů mohou připojení odmítnout.",
+        "pl": "Wprowadza zmiany z nieoficjalnej łatki 1.65: rozmieszczenie przedmiotów i potworów, karty tarota, broń i statystyki. Ustawia wersję gry na 1.65. Zalecane przy nowej grze. Serwery sprawdzające skrypty mogą odrzucić połączenie."
       }
     }
   ]

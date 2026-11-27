@@ -1,6 +1,7 @@
 package port.launcher;
 
 import android.content.Context;
+import android.media.MediaScannerConnection;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -495,6 +496,27 @@ final class Install {
         }
     }
 
+    private static final String NO_MEDIA = ".nomedia";
+
+    private static void protectStaging(File root) throws IOException {
+        File marker = new File(root, NO_MEDIA);
+        if (!marker.createNewFile()) throw new Failure(Failure.READ_ONLY, marker.getPath());
+    }
+
+    /** Called from the file inspection worker for complete folder installs. */
+    static void backfillNoMedia(Context context, File root) {
+        try {
+            File marker = new File(root, NO_MEDIA);
+            if (marker.exists() || !marker.createNewFile()) return;
+            marker = marker.getCanonicalFile();
+            // Older providers hide the subtree on marker insertion. Newer scanners can rescan the directory.
+            MediaScannerConnection.scanFile(context.getApplicationContext(),
+                new String[] {marker.getPath(), marker.getParent()}, null, null);
+        } catch (IOException | RuntimeException e) {
+            Work.warn("cannot backfill .nomedia in " + root, e);
+        }
+    }
+
     static File staging(File target) throws IOException {
         File staged = new File(target.getPath() + PART);
         if (staged.exists()) delete(staged);
@@ -533,10 +555,16 @@ final class Install {
             if (free < required) throw new Failure(Failure.FULL, null, required, free);
             File staged = staging(target);
             try {
+                protectStaging(staged);
                 byte[] buffer = new byte[1 << 20];
                 for (int i = 0; i < plan.entries.size(); ++i) {
                     Zip.Entry e = plan.entries.get(i);
                     String path = plan.paths.get(i);
+                    if (NO_MEDIA.equalsIgnoreCase(path)) {
+                        done += e.size;
+                        ++itemsDone;
+                        continue;
+                    }
                     file = path;
                     File out = new File(staged, path);
                     File parent = out.getParentFile();
@@ -599,6 +627,7 @@ final class Install {
         private void copy(File source, File target, List<String> files) throws IOException {
             File staged = staging(target);
             try {
+                protectStaging(staged);
                 byte[] buffer = new byte[1 << 20];
                 for (String path : files) {
                     file = path;
@@ -630,6 +659,7 @@ final class Install {
             for (File child : children) {
                 if (isLink(child)) continue;
                 String path = prefix + child.getName();
+                if (NO_MEDIA.equalsIgnoreCase(path)) continue;
                 if (child.isDirectory()) list(child, path + "/", out, needed);
                 else if (wanted(path, needed)) out.add(path);
             }

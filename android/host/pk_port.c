@@ -25,7 +25,6 @@
 #include <time.h>
 
 int pk_port_state(void);
-int pk_port_ui_squeeze_all(void);
 void pk_weapon_fov_set(int degrees);
 
 enum {
@@ -808,25 +807,6 @@ void pk_port_tick(void)
             state & PK_STATE_BOARD ? "board " : "", state & PK_STATE_MAP ? "map " : "",
             state & PK_STATE_CONSOLE ? "console " : "", state & PK_STATE_MOVIE ? "movie " : "",
             state & PK_STATE_NONE ? "none" : "");
-}
-
-/* The width factor that fits the engine's 4:3 screens (menus, map, board, loading) into a
- * centred column of a wider picture; 1 while the world (or a movie, or the console) shows. */
-float pk_port_ui_squeeze(uint32_t width, uint32_t height)
-{
-    int state = __atomic_load_n(&pk_state, __ATOMIC_ACQUIRE);
-    if (!width || !height || !pk_port_ui_squeeze_all() ||
-        (state & (PK_STATE_NONE | PK_STATE_CONSOLE | PK_STATE_MOVIE))) return 1;
-    float k = (float)height * (4.0f / 3.0f) / (float)width;
-    return k < 1 ? k : 1;
-}
-
-/* The tarot board and the loading card are pictures composed of a full-screen
- * layer and pieces drawn over it: the whole screen keeps 4:3 there, backgrounds included. */
-int pk_port_ui_squeeze_all(void)
-{
-    int state = __atomic_load_n(&pk_state, __ATOMIC_ACQUIRE);
-    return !(state & PK_STATE_MENU) && (state & (PK_STATE_BOARD | PK_STATE_LOADING)) != 0;
 }
 
 /* 0: the world owns input (touch controls shown); else the PK_STATE_* bits of the screens that do. */

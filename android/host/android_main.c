@@ -1944,15 +1944,6 @@ JNIEXPORT jboolean JNICALL Java_org_painkiller_port_GameActivity_nativePointer(J
         return JNI_TRUE;
     }
     if (!void_android_display_size(&sw, &sh)) return JNI_FALSE;
-    {   /* The engine's 4:3 screens are drawn in a centred column (pkr_ff.c ui_squeeze). */
-        extern float pk_port_ui_squeeze(uint32_t width, uint32_t height);
-        float k = pk_port_ui_squeeze((uint32_t)w, (uint32_t)h);
-        if (k < 1) {
-            x = 0.5f + (x - 0.5f) / k;
-            if (x < 0) x = 0;
-            if (x > 1) x = 1;
-        }
-    }
     if (touch_only && game_started) {
         void_machine_enter();
         crashday_ui_snap_pointer(&x, &y);

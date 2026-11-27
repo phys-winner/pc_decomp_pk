@@ -15,6 +15,7 @@ import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -40,7 +41,7 @@ final class GameControls extends View {
     static final float COUNTS_PER_DEGREE = 3.1f;
     static final float DEFAULT_TOUCH_LOOK = 2.2f / COUNTS_PER_DEGREE;
     /** Layout keys of earlier builds used other controls and coordinates. */
-    private static final int LAYOUT_VERSION = 3;
+    private static final int LAYOUT_VERSION = 5;
 
     interface Host {
         void showLayoutEditor(GameControls controls);
@@ -56,8 +57,10 @@ final class GameControls extends View {
         controlR = new float[TouchLayout.COUNT], customX = new float[TouchLayout.COUNT],
         customY = new float[TouchLayout.COUNT], customSize = new float[TouchLayout.COUNT];
     private final boolean[] hidden = new boolean[TouchLayout.COUNT];
+    private final int[] buttonOpacity = new int[TouchLayout.COUNT];
     private float[] savedX, savedY, savedSize;
     private boolean[] savedHidden;
+    private int[] savedOpacity;
     private final boolean[] shown = new boolean[TouchLayout.COUNT];
     private final ArrayList<float[]> occupied = new ArrayList<>(), reserved = new ArrayList<>();
     private final TouchInput input;
@@ -108,13 +111,7 @@ final class GameControls extends View {
     GameControls(GameActivity activity) {
         super(activity);
         this.activity = activity;
-        // Primary names in the stock language tables (696, 460, 462, 464, 466, 830, 828).
-        String[] english = {"Painkiller", "Shotgun", "Stakegun", "Rocket Launcher", "Driver", "SMG", "Bolt Gun"};
-        String[] russian = {"Пэйнкиллер", "Дробовик", "Коломёт", "Ракетная установка", "Драйвер", "Автомат", "Крепёжный пистолет"};
-        for (int slot = 0; slot < stockNames.length; ++slot) {
-            stockNames[slot] = activity.say(english[slot], russian[slot]);
-            stockNameLines[slot] = stockNames[slot].split(" ", 2);
-        }
+        refreshLanguage();
         setFocusable(true);
         setFocusableInTouchMode(true);
         setHapticFeedbackEnabled(true);
@@ -155,15 +152,22 @@ final class GameControls extends View {
         SharedPreferences p = prefs();
         fullScreenLayout = p.getBoolean("touchFullScreenLayout", false);
         int layoutVersion = p.getInt("touchLayout", 0);
-        if (layoutVersion != LAYOUT_VERSION) {
+        if (layoutVersion < LAYOUT_VERSION) {
             SharedPreferences.Editor editor = p.edit();
             if (layoutVersion < 2) {
                 for (String key : p.getAll().keySet())
                     if (key.startsWith("touchX") || key.startsWith("touchY") || key.startsWith("touchSize") ||
                         key.startsWith("touchHidden") || key.equals("touchSensitivity")) editor.remove(key);
-            } else {
+            } else if (layoutVersion == 2) {
                 editor.remove("touchX" + TouchLayout.NAMES[TouchLayout.PAUSE]);
                 editor.remove("touchY" + TouchLayout.NAMES[TouchLayout.PAUSE]);
+            }
+            if (layoutVersion == 4) {
+                // Version 4 forced Flashlight visible; hide it again until the player enables it.
+                String flashlight = TouchLayout.NAMES[TouchLayout.FLASHLIGHT];
+                editor.remove("touchX" + flashlight);
+                editor.remove("touchY" + flashlight);
+                editor.putBoolean("touchHidden" + flashlight, true);
             }
             editor.putInt("touchLayout", LAYOUT_VERSION).commit();
         }
@@ -187,11 +191,41 @@ final class GameControls extends View {
             else customX[i] = customY[i] = Float.NaN;
             customSize[i] = p.getFloat("touchSize" + TouchLayout.NAMES[i], Float.NaN);
             hidden[i] = p.getBoolean("touchHidden" + TouchLayout.NAMES[i], TouchLayout.hiddenByDefault(i));
+            if (!editing) {
+                int percent = p.getInt("touchButtonOpacity" + TouchLayout.NAMES[i], 100);
+                buttonOpacity[i] = Math.max(0, Math.min(100, percent));
+            }
         }
         input.density(dp);
         configureInput();
-        setContentDescription("Сенсорное управление. Ведите пальцем справа для обзора; ведите по кнопке огня, чтобы целиться при стрельбе.");
         layoutDirty = true;
+        invalidate();
+    }
+
+    void refreshLanguage() {
+        // Primary names in the stock language tables (696, 460, 462, 464, 466, 830, 828).
+        String[] names = {
+            activity.say("Painkiller", "Пэйнкиллер", "Painkiller", "Painkiller", "Painkiller", "Painkiller", "Painkiller", "Painkiller"),
+            activity.say("Shotgun", "Дробовик", "Schrotflinte", "Fusil à pompe", "Fucile", "Fusil", "Brokovnice", "Strzelba"),
+            activity.say("Stakegun", "Коломёт", "Bolzenwerfer", "Lance-pieu", "Lanciadardi", "Lanzaestacas", "Kolíkovač", "Kołkownica"),
+            activity.say("Rocket Launcher", "Ракетная установка", "Raketenwerfer", "Lance-roquette", "Lanciarazzi", "Lanzacohetes", "Raketomet", "Rakietnica"),
+            activity.say("Driver", "Драйвер", "Driver", "Shuriken", "Driver", "Driver", "Vrhač hvězdic", "Shurikeny"),
+            activity.say("SMG", "Автомат", "Gewehr", "Mitraillette", "SMG", "SMG", "SMG", "Peem"),
+            activity.say("Bolt Gun", "Крепёжный пистолет", "Bolzenschleuder", "Lance-clous", "Sparadardi", "Lanzahierros", "Bolt Gun", "Bełtacz"),
+        };
+        for (int slot = 0; slot < names.length; ++slot) {
+            stockNames[slot] = names[slot];
+            stockNameLines[slot] = names[slot].split(" ", 2);
+        }
+        setContentDescription(activity.say(
+            "Touch controls. Drag on the right to look around. Drag on the fire button to aim while firing.",
+            "Сенсорное управление. Ведите пальцем справа для обзора; ведите по кнопке огня, чтобы целиться при стрельбе.",
+            "Touch-Steuerung. Wische rechts zum Umsehen. Ziehe auf der Feuertaste, um beim Schießen zu zielen.",
+            "Commandes tactiles. Glissez le doigt à droite pour regarder. Glissez sur le bouton de tir pour viser en tirant.",
+            "Comandi touch. Scorri a destra per guardarti intorno. Scorri sul pulsante di fuoco per mirare mentre spari.",
+            "Controles táctiles. Desliza a la derecha para mirar. Desliza sobre el botón de disparo para apuntar al disparar.",
+            "Dotykové ovládání. Tažením vpravo se rozhlédnete. Tažením po tlačítku střelby míříte při střelbě.",
+            "Sterowanie dotykowe. Przesuwaj palcem po prawej stronie, aby się rozglądać. Przesuwaj po przycisku strzału, aby celować podczas strzelania."));
         invalidate();
     }
 
@@ -218,10 +252,19 @@ final class GameControls extends View {
         editing = true;
         layoutDirty = true;
         savedX = customX.clone(); savedY = customY.clone(); savedSize = customSize.clone(); savedHidden = hidden.clone();
+        savedOpacity = buttonOpacity.clone();
         editControl = TouchLayout.FIRE;
         if (host != null) host.showLayoutEditor(this);
         invalidate();
-        announceForAccessibility("Перетащите кнопки. Нажмите «Сохранить» для сохранения раскладки.");
+        announceForAccessibility(activity.say(
+            "Drag the buttons. Tap Save to keep the layout.",
+            "Перетащите кнопки. Нажмите «Сохранить» для сохранения раскладки.",
+            "Ziehe die Tasten. Tippe auf Speichern, um die Anordnung zu übernehmen.",
+            "Déplacez les boutons. Touchez Enregistrer pour conserver la disposition.",
+            "Trascina i pulsanti. Tocca Salva per conservare la disposizione.",
+            "Arrastra los botones. Toca Guardar para conservar la disposición.",
+            "Přetáhněte tlačítka. Klepnutím na Uložit uložíte rozložení.",
+            "Przeciągnij przyciski. Dotknij Zapisz, aby zachować układ."));
     }
 
     /** Back while editing: as «Отмена». */
@@ -243,12 +286,13 @@ final class GameControls extends View {
             if (Float.isFinite(customSize[i])) p.putFloat("touchSize" + name, customSize[i]);
             else p.remove("touchSize" + name);
             p.putBoolean("touchHidden" + name, hidden[i]);
+            if (buttonOpacity[i] == 100) p.remove("touchButtonOpacity" + name);
+            else p.putInt("touchButtonOpacity" + name, buttonOpacity[i]);
         }
         p.commit();
         invalidate();
     }
 
-    String editLabel(int control) { return control == TouchLayout.STICK ? "Стик движения" : label(control); }
     int editSelection() { return editControl; }
     float editSize() { return buttonSize(editControl) / dp; }
     boolean editHidden() { return editControl >= 0 && hidden[editControl]; }
@@ -261,9 +305,12 @@ final class GameControls extends View {
         invalidate();
     }
     void editHidden(boolean value) { if (editControl >= 0) hidden[editControl] = value; layoutDirty = true; invalidate(); }
+    int editOpacity(int control) { return buttonOpacity[control]; }
+    void editOpacity(int control, int percent) { buttonOpacity[control] = percent; }
     void resetEditedLayout() {
-        java.util.Arrays.fill(customX, Float.NaN); java.util.Arrays.fill(customY, Float.NaN);
-        java.util.Arrays.fill(customSize, Float.NaN);
+        Arrays.fill(customX, Float.NaN); Arrays.fill(customY, Float.NaN);
+        Arrays.fill(customSize, Float.NaN);
+        Arrays.fill(buttonOpacity, 100);
         for (int i = 0; i < TouchLayout.COUNT; ++i) hidden[i] = TouchLayout.hiddenByDefault(i);
         layoutDirty = true;
         invalidate();
@@ -273,6 +320,7 @@ final class GameControls extends View {
         if (save) { finishEditing(); return; }
         System.arraycopy(savedX, 0, customX, 0, customX.length); System.arraycopy(savedY, 0, customY, 0, customY.length);
         System.arraycopy(savedSize, 0, customSize, 0, customSize.length); System.arraycopy(savedHidden, 0, hidden, 0, hidden.length);
+        System.arraycopy(savedOpacity, 0, buttonOpacity, 0, buttonOpacity.length);
         release();
         editing = false;
         layoutDirty = true;
@@ -410,55 +458,128 @@ final class GameControls extends View {
         case TouchLayout.NEXT_WEAPON: return TouchIcons.NEXT_WEAPON;
         case TouchLayout.PAUSE: return TouchIcons.PAUSE;
         case TouchLayout.SCORES: return TouchIcons.SCORES;
+        case TouchLayout.FLASHLIGHT: return TouchIcons.FLASHLIGHT;
         default: return TouchIcons.MORE;
         }
     }
     String label(int control) {
-        if (control >= TouchLayout.WEAPON1 && control <= TouchLayout.WEAPON14) return "Слот оружия " + (control - TouchLayout.WEAPON1 + 1);
+        if (control >= TouchLayout.WEAPON1 && control <= TouchLayout.WEAPON14) return activity.say("Weapon slot ", "Слот оружия ",
+            "Waffenplatz ", "Emplacement d’arme ", "Slot arma ",
+            "Ranura de arma ", "Pozice zbraně ", "Pole broni ") + (control - TouchLayout.WEAPON1 + 1);
         switch (control) {
-        case TouchLayout.FIRE: return "Огонь";
-        case TouchLayout.FIRE2: return "Огонь второй рукой";
-        case TouchLayout.ALT: return "Альтернативный огонь";
-        case TouchLayout.ALT2: return "Альтернативный огонь второй рукой";
-        case TouchLayout.JUMP: return "Прыжок";
-        case TouchLayout.ZOOM: return "Приближение";
-        case TouchLayout.CARDS: return "Золотые карты";
-        case TouchLayout.WEAPON: return "Оружие";
-        case TouchLayout.PREVIOUS_WEAPON: return "Предыдущее оружие";
-        case TouchLayout.NEXT_WEAPON: return "Следующее оружие";
-        case TouchLayout.PAUSE: return "Меню";
-        case TouchLayout.SCORES: return "Результаты";
-        case TouchLayout.ROCKET_JUMP: return "Ракетный прыжок";
-        case TouchLayout.FORWARD_ROCKET_JUMP: return "Ракетный прыжок вперёд";
-        case TouchLayout.COMBO_FIRE: return "Комбинированный огонь";
-        case TouchLayout.BEST_WEAPON1: return "Лучшее оружие 1";
-        case TouchLayout.BEST_WEAPON2: return "Лучшее оружие 2";
-        case TouchLayout.SELECT_BEST1: return "Выбрать лучшее 1";
-        case TouchLayout.SELECT_BEST2: return "Выбрать лучшее 2";
-        case TouchLayout.QUICK_SAVE: return "Быстрое сохранение";
-        case TouchLayout.QUICK_LOAD: return "Быстрая загрузка";
-        case TouchLayout.UI_PAUSE: return "Приостановить игру";
-        case TouchLayout.SCREENSHOT: return "Снимок экрана";
-        case TouchLayout.SAY_ALL: return "Сообщение всем";
-        case TouchLayout.SAY_TEAM: return "Сообщение команде";
-        case TouchLayout.FLASHLIGHT: return "Фонарик";
-        case TouchLayout.MOVE_FORWARD: return "Движение вперёд";
-        case TouchLayout.MOVE_BACK: return "Движение назад";
-        case TouchLayout.MOVE_LEFT: return "Движение влево";
-        case TouchLayout.MOVE_RIGHT: return "Движение вправо";
-        default: return "Стик движения";
+        case TouchLayout.FIRE: return activity.say("Fire", "Огонь",
+            "Feuern", "Tir", "Fuoco",
+            "Disparar", "Střelba", "Strzał");
+        case TouchLayout.FIRE2: return activity.say("Off-hand fire", "Огонь второй рукой",
+            "Feuer mit der zweiten Hand", "Tir de la seconde main", "Fuoco con la seconda mano",
+            "Disparo con la otra mano", "Střelba druhou rukou", "Strzał drugą ręką");
+        case TouchLayout.ALT: return activity.say("Alternate fire", "Альтернативный огонь",
+            "Alternativfeuer", "Tir secondaire", "Fuoco alternativo",
+            "Disparo alternativo", "Alternativní střelba", "Strzał alternatywny");
+        case TouchLayout.ALT2: return activity.say("Off-hand alternate fire", "Альтернативный огонь второй рукой",
+            "Alternativfeuer mit der zweiten Hand", "Tir secondaire de la seconde main", "Fuoco alternativo con la seconda mano",
+            "Disparo alternativo con la otra mano", "Alternativní střelba druhou rukou", "Strzał alternatywny drugą ręką");
+        case TouchLayout.JUMP: return activity.say("Jump", "Прыжок",
+            "Springen", "Saut", "Salto",
+            "Saltar", "Skok", "Skok");
+        case TouchLayout.ZOOM: return activity.say("Zoom", "Приближение",
+            "Zoom", "Zoom", "Zoom",
+            "Zoom", "Přiblížení", "Przybliżenie");
+        case TouchLayout.CARDS: return activity.say("Gold cards", "Золотые карты",
+            "Goldkarten", "Cartes d’or", "Carte dorate",
+            "Cartas doradas", "Zlaté karty", "Złote karty");
+        case TouchLayout.WEAPON: return activity.say("Weapon", "Оружие",
+            "Waffe", "Arme", "Arma",
+            "Arma", "Zbraň", "Broń");
+        case TouchLayout.PREVIOUS_WEAPON: return activity.say("Previous weapon", "Предыдущее оружие",
+            "Vorige Waffe", "Arme précédente", "Arma precedente",
+            "Arma anterior", "Předchozí zbraň", "Poprzednia broń");
+        case TouchLayout.NEXT_WEAPON: return activity.say("Next weapon", "Следующее оружие",
+            "Nächste Waffe", "Arme suivante", "Arma successiva",
+            "Arma siguiente", "Další zbraň", "Następna broń");
+        case TouchLayout.PAUSE: return activity.say("Menu", "Меню",
+            "Menü", "Menu", "Menu",
+            "Menú", "Nabídka", "Menu");
+        case TouchLayout.SCORES: return activity.say("Scoreboard", "Результаты",
+            "Punktestand", "Scores", "Punteggi",
+            "Marcador", "Výsledky", "Wyniki");
+        case TouchLayout.ROCKET_JUMP: return activity.say("Rocket jump", "Ракетный прыжок",
+            "Raketensprung", "Saut à la roquette", "Salto con razzo",
+            "Salto con cohete", "Raketový skok", "Skok rakietowy");
+        case TouchLayout.FORWARD_ROCKET_JUMP: return activity.say("Forward rocket jump", "Ракетный прыжок вперёд",
+            "Raketensprung nach vorn", "Saut avant à la roquette", "Salto in avanti con razzo",
+            "Salto hacia delante con cohete", "Raketový skok vpřed", "Skok rakietowy w przód");
+        case TouchLayout.COMBO_FIRE: return activity.say("Combo fire", "Комбинированный огонь",
+            "Kombofeuer", "Tir combiné", "Fuoco combinato",
+            "Disparo combinado", "Kombinovaná střelba", "Strzał kombinowany");
+        case TouchLayout.BEST_WEAPON1: return activity.say("Best weapon 1", "Лучшее оружие 1",
+            "Beste Waffe 1", "Meilleure arme 1", "Arma migliore 1",
+            "Mejor arma 1", "Nejlepší zbraň 1", "Najlepsza broń 1");
+        case TouchLayout.BEST_WEAPON2: return activity.say("Best weapon 2", "Лучшее оружие 2",
+            "Beste Waffe 2", "Meilleure arme 2", "Arma migliore 2",
+            "Mejor arma 2", "Nejlepší zbraň 2", "Najlepsza broń 2");
+        case TouchLayout.SELECT_BEST1: return activity.say("Select best weapon 1", "Выбрать лучшее 1",
+            "Beste Waffe 1 wählen", "Choisir la meilleure arme 1", "Seleziona arma migliore 1",
+            "Elegir mejor arma 1", "Vybrat nejlepší zbraň 1", "Wybierz najlepszą broń 1");
+        case TouchLayout.SELECT_BEST2: return activity.say("Select best weapon 2", "Выбрать лучшее 2",
+            "Beste Waffe 2 wählen", "Choisir la meilleure arme 2", "Seleziona arma migliore 2",
+            "Elegir mejor arma 2", "Vybrat nejlepší zbraň 2", "Wybierz najlepszą broń 2");
+        case TouchLayout.QUICK_SAVE: return activity.say("Quick save", "Быстрое сохранение",
+            "Schnellspeichern", "Sauvegarde rapide", "Salvataggio rapido",
+            "Guardado rápido", "Rychlé uložení", "Szybki zapis");
+        case TouchLayout.QUICK_LOAD: return activity.say("Quick load", "Быстрая загрузка",
+            "Schnellladen", "Chargement rapide", "Caricamento rapido",
+            "Carga rápida", "Rychlé načtení", "Szybkie wczytanie");
+        case TouchLayout.UI_PAUSE: return activity.say("Pause game", "Приостановить игру",
+            "Spiel pausieren", "Mettre en pause", "Metti in pausa",
+            "Pausar partida", "Pozastavit hru", "Wstrzymaj grę");
+        case TouchLayout.SCREENSHOT: return activity.say("Screenshot", "Снимок экрана",
+            "Bildschirmfoto", "Capture d’écran", "Schermata",
+            "Captura de pantalla", "Snímek obrazovky", "Zrzut ekranu");
+        case TouchLayout.SAY_ALL: return activity.say("Chat with everyone", "Сообщение всем",
+            "Nachricht an alle", "Discussion générale", "Chat con tutti",
+            "Chat general", "Chat se všemi", "Czat ogólny");
+        case TouchLayout.SAY_TEAM: return activity.say("Team chat", "Сообщение команде",
+            "Teamchat", "Discussion d’équipe", "Chat di squadra",
+            "Chat de equipo", "Týmový chat", "Czat drużynowy");
+        case TouchLayout.FLASHLIGHT: return activity.say("Flashlight", "Фонарик",
+            "Taschenlampe", "Lampe torche", "Torcia",
+            "Linterna", "Svítilna", "Latarka");
+        case TouchLayout.MOVE_FORWARD: return activity.say("Move forward", "Движение вперёд",
+            "Vorwärts", "Avancer", "Avanza",
+            "Avanzar", "Vpřed", "Do przodu");
+        case TouchLayout.MOVE_BACK: return activity.say("Move backward", "Движение назад",
+            "Rückwärts", "Reculer", "Indietreggia",
+            "Retroceder", "Vzad", "Do tyłu");
+        case TouchLayout.MOVE_LEFT: return activity.say("Move left", "Движение влево",
+            "Nach links", "Aller à gauche", "Spostati a sinistra",
+            "Moverse a la izquierda", "Doleva", "W lewo");
+        case TouchLayout.MOVE_RIGHT: return activity.say("Move right", "Движение вправо",
+            "Nach rechts", "Aller à droite", "Spostati a destra",
+            "Moverse a la derecha", "Doprava", "W prawo");
+        default: return activity.say("Movement stick", "Стик движения",
+            "Bewegungsstick", "Stick de déplacement", "Stick di movimento",
+            "Palanca de movimiento", "Páčka pohybu", "Drążek ruchu");
         }
     }
     private String accessibilityLabel(int control) {
         switch (control) {
         case TouchLayout.WEAPON:
-            return activity.say("Weapon.", "Оружие.") +
-                (weaponWheel ? activity.say(" Hold for the weapon wheel.", " Удерживайте для выбора из колеса.") : "") +
-                (weaponSwipe ? activity.say(" Swipe left or right to cycle.", " Смахните влево или вправо для смены.") : "") +
-                (weaponTap == WeaponGesture.TAP_LAST ? activity.say(" Tap for the last weapon.", " Коснитесь для возврата к последнему оружию.") :
-                    weaponTap == WeaponGesture.TAP_NEXT ? activity.say(" Tap for the next weapon.", " Коснитесь для следующего оружия.") : "");
-        case TouchLayout.PREVIOUS_WEAPON: return activity.say("Previous weapon", label(control));
-        case TouchLayout.NEXT_WEAPON: return activity.say("Next weapon", label(control));
+            return activity.say("Weapon.", "Оружие.",
+                "Waffe.", "Arme.", "Arma.",
+                "Arma.", "Zbraň.", "Broń.") +
+                (weaponWheel ? activity.say(" Hold for the weapon wheel.", " Удерживайте для выбора из колеса.",
+                    " Für das Waffenrad halten.", " Maintenez pour ouvrir la roue d’armes.", " Tieni premuto per la ruota delle armi.",
+                    " Mantén pulsado para abrir la rueda de armas.", " Podržením otevřete kruh zbraní.", " Przytrzymaj, aby otworzyć koło broni.") : "") +
+                (weaponSwipe ? activity.say(" Swipe left or right to cycle.", " Смахните влево или вправо для смены.",
+                    " Zum Wechseln nach links oder rechts wischen.", " Glissez à gauche ou à droite pour changer d’arme.", " Scorri a sinistra o a destra per cambiare arma.",
+                    " Desliza a la izquierda o a la derecha para cambiar de arma.", " Přejetím doleva nebo doprava přepnete zbraň.", " Przesuń w lewo lub w prawo, aby zmienić broń.") : "") +
+                (weaponTap == WeaponGesture.TAP_LAST ? activity.say(" Tap for the last weapon.", " Коснитесь для возврата к последнему оружию.",
+                    " Für die zuletzt benutzte Waffe antippen.", " Touchez pour reprendre la dernière arme utilisée.", " Tocca per l’ultima arma usata.",
+                    " Toca para volver al arma anterior.", " Klepnutím vyberete poslední použitou zbraň.", " Dotknij, aby wrócić do ostatniej broni.") :
+                    weaponTap == WeaponGesture.TAP_NEXT ? activity.say(" Tap for the next weapon.", " Коснитесь для следующего оружия.",
+                        " Für die nächste Waffe antippen.", " Touchez pour passer à l’arme suivante.", " Tocca per l’arma successiva.",
+                        " Toca para pasar al arma siguiente.", " Klepnutím vyberete další zbraň.", " Dotknij, aby wybrać następną broń.") : "");
         case TouchLayout.SCORES: return "Результаты: удерживайте для просмотра, касание закрепляет";
         case TouchLayout.PAUSE: return "Меню; долгое нажатие — расстановка кнопок";
         default: return label(control);
@@ -487,7 +608,7 @@ final class GameControls extends View {
         layoutDirty = false;
         occupied.clear();
         reserved.clear();
-        java.util.Arrays.fill(shown, false);
+        Arrays.fill(shown, false);
         layoutScale = TouchLayout.fitScale(scale, height() / dp);
         boolean gameplay = editing || playing;
         // The original HUD covers the whole surface; insets only bound the controls.
@@ -511,9 +632,11 @@ final class GameControls extends View {
             float[] shift = TouchLayout.clusterShift(squares, left, top, right, bottom, reserved, 4 * dp, 4 * dp, leftHanded);
             if (shift != null) { shiftX = shift[0]; shiftY = shift[1]; }
         }
-        for (int pass = 0; pass < 2; ++pass) for (int control : TouchLayout.ORDER) {
+        for (int pass = 0; pass < 3; ++pass) for (int control : TouchLayout.ORDER) {
             boolean custom = gameplay && !Float.isNaN(customX[control]);
-            if (custom != (pass == 0)) continue;
+            // Place an automatic Flashlight after both custom and default controls.
+            int placementPass = custom ? 0 : control == TouchLayout.FLASHLIGHT ? 2 : 1;
+            if (pass != placementPass) continue;
             shown[control] = visible(control);
             if (!shown[control]) continue;
             float size = buttonSize(control);
@@ -578,29 +701,35 @@ final class GameControls extends View {
         return editing && control == editControl;
     }
     private void drawControl(Canvas canvas, int c) {
+        // Keep transparent controls visible and selectable in the arrangement preview.
+        int percent = editing ? 100 : buttonOpacity[c];
+        if (percent == 0) return;
         float x = controlX[c], y = controlY[c], r = controlR[c];
         boolean active = pressed(c);
         float level = editing && hidden[c] ? .25f : active || editing ? Math.max(.82f, opacity) : opacity;
         paint.setStyle(Paint.Style.FILL);
         if (active) {
-            paint.setColor(0x55000000 | (ACCENT & 0xFFFFFF));
+            paint.setColor(scaleAlpha(0x55000000 | (ACCENT & 0xFFFFFF), percent));
             canvas.drawCircle(x, y, r + 3 * dp, paint);
         }
-        paint.setColor(((int) (255 * level) << 24) | TouchIcons.BUTTON_RGB);
+        paint.setColor(scaleAlpha(((int) (255 * level) << 24) | TouchIcons.BUTTON_RGB, percent));
         canvas.drawCircle(x, y, r, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth((active ? 2.4f : 1.2f) * dp);
-        paint.setColor(active ? ACCENT : ((int) (110 * level) << 24) | 0xFFFFFF);
+        paint.setColor(scaleAlpha(active ? ACCENT : ((int) (110 * level) << 24) | 0xFFFFFF, percent));
         canvas.drawCircle(x, y, r - paint.getStrokeWidth() * .5f, paint);
         int ink = active ? ACCENT : ((int) (255 * Math.min(1, .35f + level)) << 24) | 0xFFFFFF;
         if (c == TouchLayout.STICK) canvas.drawCircle(x, y, r * .35f, paint);
-        else TouchIcons.draw(canvas, paint, icon(c), x, y, Math.min(34 * dp, r * 1.05f), ink);
+        else TouchIcons.draw(canvas, paint, icon(c), x, y, Math.min(34 * dp, r * 1.05f), scaleAlpha(ink, percent));
         if (c == TouchLayout.SCORES && input.latched(TouchInput.SCORES)) {
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(ACCENT);
+            paint.setColor(scaleAlpha(ACCENT, percent));
             canvas.drawCircle(x + r * .7f, y - r * .7f, 3.5f * dp, paint);
         }
-        if (editing) drawText(canvas, editLabel(c), x, y + r + 11 * dp, 11 * dp, Math.max(2 * r + 24 * dp, 80 * dp), 0xFFFFFFFF);
+        if (editing) drawText(canvas, label(c), x, y + r + 11 * dp, 11 * dp, Math.max(2 * r + 24 * dp, 80 * dp), 0xFFFFFFFF);
+    }
+    private static int scaleAlpha(int color, int percent) {
+        return ((color >>> 24) * percent / 100 << 24) | (color & 0xFFFFFF);
     }
     private void drawStick(Canvas canvas) {
         float radius = stickRadius(), knob = radius * .37f;
@@ -611,10 +740,10 @@ final class GameControls extends View {
         float alpha = moving ? Math.max(.45f, opacity) : opacity * .22f;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2 * dp);
-        paint.setColor(((int) (150 * alpha) << 24) | 0xFFFFFF);
+        paint.setColor(scaleAlpha(((int) (150 * alpha) << 24) | 0xFFFFFF, buttonOpacity[TouchLayout.STICK]));
         canvas.drawCircle(ax, ay, radius, paint);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(((int) (140 * alpha) << 24) | 0xFFFFFF);
+        paint.setColor(scaleAlpha(((int) (140 * alpha) << 24) | 0xFFFFFF, buttonOpacity[TouchLayout.STICK]));
         canvas.drawCircle(ax + input.moveX() * radius * .7f, ay - input.moveY() * radius * .7f, knob, paint);
     }
     private void drawText(Canvas canvas, String value, float x, float y, float size, float maxWidth, int color) {
@@ -796,7 +925,9 @@ final class GameControls extends View {
             weapon.openWheel(safe.left, safe.top, getWidth() - safe.right, getHeight() - safe.bottom, dp);
             activity.hintOnce("weaponWheelHintSeen",
                 "Hold the weapon switch button to open the weapon wheel. Move your finger to switch weapons.",
-                "Зажмите кнопку смены оружия, чтобы открыть колесо оружия. Для смены оружия переместите палец.");
+                "Зажмите кнопку смены оружия, чтобы открыть колесо оружия. Для смены оружия переместите палец.",
+                "Halte die Waffenwechseltaste für das Waffenrad. Wische, um die Waffe zu wechseln.", "Maintenez le bouton de changement d’arme pour ouvrir la roue. Glissez le doigt pour changer d’arme.", "Tieni premuto il pulsante del cambio arma per aprire la ruota delle armi. Scorri con il dito per cambiare arma.",
+                "Mantén pulsado el botón de cambio de arma para abrir la rueda. Desliza el dedo para cambiar de arma.", "Podržením tlačítka pro změnu zbraně otevřete kruh zbraní. Zbraň vyberete pohybem prstu.", "Przytrzymaj przycisk zmiany broni, aby otworzyć koło broni. Przesuń palec, aby zmienić broń.");
         }
         haptic(HapticFeedbackConstants.VIRTUAL_KEY);
     }
@@ -995,7 +1126,9 @@ final class GameControls extends View {
                 int state = GameActivity.nativeWeaponState();
                 for (int slot = 0; slot < WeaponGesture.SLOT_COUNT; ++slot) {
                     if ((state & (1 << slot)) == 0) continue;
-                    String name = activity.say("Weapon ", "Оружие ") + (slot + 1);
+                    String name = activity.say("Weapon ", "Оружие ",
+                        "Waffe ", "Arme ", "Arma ",
+                        "Arma ", "Zbraň ", "Broń ") + (slot + 1);
                     if (hasWeaponName(slot, state)) name += " · " + stockNames[slot];
                     info.addAction(new AccessibilityNodeInfo.AccessibilityAction(PICK_SLOT_ACTION + slot, name));
                 }

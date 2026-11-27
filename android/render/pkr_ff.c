@@ -14,7 +14,6 @@
 #include "pkr_internal.h"
 #include "pkr_shaderlib.h"
 #include "pkr_spec.h"
-#include "../host/host.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -142,6 +141,27 @@ static int vertex_key(const pkr_device *d, ff_vkey *k, int out_fog, uint32_t out
     return 1;
 }
 
+uint32_t pkr_texture_projection_count(uint32_t flags, int vertex_shader)
+{
+    if (!(flags & 0x100u)) return 0;
+    uint32_t count = flags & 0xffu;
+    if (count >= 2 && count <= 4) return count;
+    return count == 0 && vertex_shader ? 4 : 0;
+}
+
+float pkr_ps1_projection(const pkr_state *st, const pkr_draw *draw)
+{
+    if (!draw->ps || draw->ps->major != 1 || draw->ps->minor >= 4) return 0.0f;
+    uint32_t packed = 0;
+    uint32_t stages = draw->ps->lib->ps_tex;
+    for (unsigned stage = 0; stages; ++stage, stages >>= 1) {
+        if (!(stages & 1u)) continue;
+        uint32_t count = pkr_texture_projection_count(st->tss[stage][24], draw->vs != NULL);
+        if (count) packed |= (count - 1) << (2 * stage);
+    }
+    return (float)packed;
+}
+
 static void pixel_key(const pkr_device *d, ff_pkey *k, int vertex_shader, int alpha_func, int fog)
 {
     memset(k, 0, sizeof *k);
@@ -158,9 +178,7 @@ static void pixel_key(const pkr_device *d, ff_pkey *k, int vertex_shader, int al
         const pkr_texture *tex = d->st.textures[s];
         st->has_tex = tex != NULL;
         st->sampler = (uint8_t)(!tex ? 0 : tex->kind == PKR_TEX_CUBE ? 1 : tex->kind == PKR_TEX_3D ? 2 : 0);
-        uint32_t flags = t[24], count = flags & 0xFFu;
-        if ((flags & 0x100u) && count >= 2 && count <= 4) st->project = (uint8_t)count;
-        else if ((flags & 0x100u) && vertex_shader) st->project = 4;
+        st->project = (uint8_t)pkr_texture_projection_count(t[24], vertex_shader);
         k->stages = (uint8_t)(s + 1);
     }
     k->valid = 1;
@@ -269,64 +287,11 @@ static void argb(uint32_t c, float out[4])
 
 static float fl(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 
-/* The engine's own screens (menus, the level map, the tarot board, the loading card)
- * are laid out in 1024x768 units under an orthographic projection and were stretched
- * over the whole width. Their draws go into a centred column of the 4:3 width instead
- * (the projection's x scaled about the centre), except a draw that covers the full
- * width (a background, a movie). The touch layer maps the finger back the same way
- * (android_main.c nativePointer). Returns the factor, 1 for no change. `wvp` maps a
- * row vector to clip space (world * view * projection, D3D order). */
-/* world_view times the projection is formed only for the orthographic
- * untextured draws that reach the vertex scan (mul44 was twice per draw). */
-static float ui_squeeze(const pkr_device *d, const pkr_draw *draw, const float *world_view)
-{
-    extern float pk_port_ui_squeeze(uint32_t width, uint32_t height);
-    const pkr_state *s = &d->st;
-    if (draw->vs || d->st.color.tex || draw->ff.vs[1]) return 1;
-    /* orthographic: no perspective divide */
-    if (fabsf(s->proj[3]) > 1e-6f || fabsf(s->proj[7]) > 1e-6f || fabsf(s->proj[11]) > 1e-6f || fabsf(s->proj[15] - 1) > 1e-6f)
-        return 1;
-    float k = pk_port_ui_squeeze(d->bb_width, d->bb_height);
-    if (k >= 0.999f) return 1;
-    const pkr_decl *decl = &s->decl;
-    const pkr_element *pos = NULL;
-    for (int i = 0; i < decl->count; ++i) if (decl->el[i].usage == 0 && !decl->el[i].usage_index) pos = &decl->el[i];
-    if (!pos || pos->stream >= 8 || pos->type < 1 || pos->type > 3) return k;
-    const pkr_buffer *b = s->streams[pos->stream].buf;
-    uint32_t base = b ? (b->static_data ? b->static_data : b->staging) : 0;
-    uint32_t stride = s->streams[pos->stream].stride;
-    if (!base || !stride) return k;
-    uint32_t first, count;
-    if (draw->indexed) { first = (uint32_t)((int32_t)draw->min_index + draw->base_vertex); count = draw->vertex_count; }
-    else { first = draw->start; count = draw->count; }
-    if (count > 4096) count = 4096;
-    uint32_t at = base + s->streams[pos->stream].offset + pos->offset;
-    float wvp[16];
-    mul44(world_view, s->proj, wvp);
-    float lo = 1e30f, hi = -1e30f;
-    for (uint32_t v = 0; v < count; ++v) {
-        uint32_t va = at + (first + v) * stride;
-        if ((uint64_t)va + 12 > (uint64_t)base + b->size) break;
-        float x = MEMF(va), y = MEMF(va + 4), z = pos->type >= 2 ? MEMF(va + 8) : 0;
-        float cx = x * wvp[0] + y * wvp[4] + z * wvp[8] + wvp[12];
-        if (cx < lo) lo = cx;
-        if (cx > hi) hi = cx;
-    }
-    extern int pk_port_ui_squeeze_all(void);
-    if (lo <= -0.98f && hi >= 0.98f && !pk_port_ui_squeeze_all()) return 1;   /* full width: a menu background */
-    return k;
-}
-
-void pkr_ff_uniforms_fill(const pkr_device *d, const pkr_draw *draw, pkr_ff_uniforms *u)
+void pkr_ff_uniforms_fill(const pkr_device *d, pkr_ff_uniforms *u)
 {
     const pkr_state *s = &d->st;
     mul44(s->world, s->view, u->world_view);
     memcpy(u->proj, s->proj, 64);
-    {
-        float k = ui_squeeze(d, draw, u->world_view);
-        /* x_clip' = x_clip * k: the column of the projection that makes x */
-        if (k < 1) { u->proj[0] *= k; u->proj[4] *= k; u->proj[8] *= k; u->proj[12] *= k; }
-    }
     /* Inverse transpose of the world-view 3x3, as GLSL columns: D3D rows of
      * the inverse are the columns of the normal matrix applied as M * n. */
     const float *m = u->world_view;

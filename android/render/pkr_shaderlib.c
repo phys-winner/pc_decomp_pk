@@ -217,6 +217,7 @@ uint64_t pkr_fnv64(const void *data, uint32_t size)
 
 typedef struct rt_shader {
     pkr_lib_shader lib;                /* first: the entry callers see */
+    uint32_t targets;
     pkr_translation_symbol *symbols;   /* the CTAB, for effects */
     int symbol_count;
     struct rt_shader *next;
@@ -248,20 +249,27 @@ static const pkr_lib_shader *library_entry(int pixel, uint64_t h, uint32_t size)
     return NULL;
 }
 
-static rt_shader *runtime_entry(int pixel, const uint8_t *code, uint32_t size, uint64_t h, const char *origin)
+static rt_shader *runtime_entry(int pixel, const uint8_t *code, uint32_t size, uint64_t h,
+                                uint32_t targets, const char *origin)
 {
     pthread_mutex_lock(&rt_lock);
     for (rt_shader *r = rt_shaders; r; r = r->next)
-        if (r->lib.hash == h && r->lib.size == size && r->lib.pixel == (pixel != 0)) { pthread_mutex_unlock(&rt_lock); return r; }
+        if (r->lib.hash == h && r->lib.size == size && r->lib.pixel == (pixel != 0) && r->targets == targets) {
+            pthread_mutex_unlock(&rt_lock);
+            return r;
+        }
     pthread_mutex_unlock(&rt_lock);
     uint64_t start = pkr_now_ns();
     pkr_translation t;
     char error[512];
-    if (!pkr_translate(pixel, code, size, &t, error, sizeof error)) {
+    int ok = targets ? pkr_translate_sampler_variant(code, size, targets, &t, error, sizeof error)
+                     : pkr_translate(pixel, code, size, &t, error, sizeof error);
+    if (!ok) {
         PKR_LOG("%s shader %016llx (%u bytes) cannot be translated: %s", pixel ? "pixel" : "vertex", (unsigned long long)h, size, error);
         return NULL;
     }
     rt_shader *r = (rt_shader *)calloc(1, sizeof *r);
+    r->targets = targets;
     pkr_lib_shader *s = &r->lib;
     s->hash = h; s->size = size; s->pixel = (uint8_t)(pixel != 0);
     s->major = (uint8_t)t.major; s->minor = (uint8_t)t.minor; s->writes_fog = (uint8_t)t.writes_fog;
@@ -310,7 +318,13 @@ const pkr_lib_shader *pkr_lib_shader_for(int pixel, const uint8_t *code, uint32_
     uint64_t h = pkr_fnv64(code, size);
     const pkr_lib_shader *s = runtime_only() ? NULL : library_entry(pixel, h, size);
     if (s) return s;
-    rt_shader *r = runtime_entry(pixel, code, size, h, "not in the library");
+    rt_shader *r = runtime_entry(pixel, code, size, h, 0, "not in the library");
+    return r ? &r->lib : NULL;
+}
+
+const pkr_lib_shader *pkr_lib_sampler_variant(const pkr_lib_shader *base, const uint8_t *code, uint32_t targets)
+{
+    rt_shader *r = runtime_entry(1, code, base->size, base->hash, targets, base->name);
     return r ? &r->lib : NULL;
 }
 
@@ -509,7 +523,7 @@ static pkr_effect_def *runtime_effect(uint32_t va, uint32_t size)
                     if (!bytes) continue;
                     char origin[80];
                     snprintf(origin, sizeof origin, "effect technique %s", techs[t].name);
-                    rt_shader *rs = runtime_entry(stage, (const uint8_t *)GPTR(code), bytes, pkr_fnv64(GPTR(code), bytes), origin);
+                    rt_shader *rs = runtime_entry(stage, (const uint8_t *)GPTR(code), bytes, pkr_fnv64(GPTR(code), bytes), 0, origin);
                     if (!rs) continue;
                     shaders[shader_n] = &rs->lib;
                     if (stage) { lp->ps = (int16_t)shader_n; lp->ps_off = obj_at[obj]; }

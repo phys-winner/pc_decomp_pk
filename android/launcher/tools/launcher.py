@@ -38,7 +38,7 @@ SOURCES = ROOT / "android/src/port/launcher"
 TEMPLATE_PACKAGE = "port.launcher"
 PROBE_SOURCE = ROOT / "native/vulkan_probe.c"
 PROBE_LIBRARY = "libportprobe.so"
-LANGUAGES = ("en", "ru", "de", "pl")
+LANGUAGES = ("en", "ru", "de", "pl", "fr", "it", "es", "cs")
 KINDS = ("gles", "vulkan", "turnip", "panvk")
 PROBES = ("dxvk", "version")   # what the driver check asks of a Vulkan mode (Renderers.java)
 BC_FORMATS = set("DXT1 DXT2 DXT3 DXT4 DXT5 DXT1_SRGB DXT3_SRGB DXT5_SRGB BC1_RGB BC1_RGBA BC2 BC3 BC4 BC4_SNORM BC5 BC5_SNORM BC6H_UFLOAT BC6H_SFLOAT BC7".split())
@@ -54,7 +54,8 @@ EAC_FORMATS = {"EAC_R11", "EAC_R11_SNORM", "EAC_RG11", "EAC_RG11_SNORM"}
 OPTION_TYPES = ("bool", "choice", "text")
 FPS_COUNTER = {
     "key": "fps_counter", "type": "bool", "default": "0",
-    "title": {"en": "FPS counter", "ru": "Счётчик FPS", "de": "FPS-Zähler", "pl": "Licznik FPS"},
+    "title": {"en": "FPS counter", "ru": "Счётчик FPS", "de": "FPS-Zähler", "pl": "Licznik FPS",
+              "fr": "Compteur d’images/s", "it": "Contatore FPS", "es": "Contador de FPS", "cs": "Počítadlo FPS"},
 }
 ANDROID = "http://schemas.android.com/apk/res/android"
 

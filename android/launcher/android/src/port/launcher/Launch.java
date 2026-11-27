@@ -65,6 +65,7 @@ public final class Launch {
         Spec.Distribution d = distributionOf(activity, spec);
         Launch launch = new Launch(activity, spec, d);
         monitor(activity.getApplicationContext(), d, launch.renderer());
+        Texts.reset();
         launch.environment();
         return launch;
     }
@@ -170,9 +171,14 @@ public final class Launch {
         return null;
     }
 
+    /** The player's saved choice, or null if the option still uses its default. */
+    public static String savedOption(Context context, String key) {
+        return State.get(context, State.CHOICES, "option." + key, null);
+    }
+
     static String option(Context context, Spec.Option option) {
         if (option.arm64Only && !android.os.Process.is64Bit()) return "0";
-        String saved = State.get(context, State.CHOICES, "option." + option.key, null);
+        String saved = savedOption(context, option.key);
         if (saved != null) return saved;
         if (option.defaultMinRamGiB <= 0) return option.value;
         ActivityManager manager = (ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);

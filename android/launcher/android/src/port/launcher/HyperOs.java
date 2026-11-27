@@ -84,45 +84,54 @@ final class HyperOs {
         switch (vendor) {
         case XIAOMI: return "Game Turbo";
         case SAMSUNG: return "Gaming Hub";
-        case OPLUS: return pick(column, "Game Assistant", "Мастер игр", "Spielassistent", "Asystent gier");
+        case OPLUS: return pick(column, "Game Assistant", "Мастер игр", "Spielassistent", "Asystent gier",
+            "Assistant de jeu", "Assistente giochi", "Asistente de juegos", "Herní asistent");
         default: return null;
         }
     }
 
-    /** What the player does, in the launcher's language (a column of Texts.LANGUAGES: en, ru, de,
-     *  pl; another column reads English). Product names are the ones the device shows. */
+    /** What the player does, in the launcher's language. */
     static String advice(int vendor, int column) {
         switch (vendor) {
         case XIAOMI: return pick(column,
             "add it to Game Turbo (Security app → Game Turbo → add game) and restart the game.",
             "добавьте её в Game Turbo (приложение «Безопасность» → Game Turbo → добавить игру) и перезапустите игру.",
             "fügen Sie es zu Game Turbo hinzu (App „Sicherheit“ → Game Turbo → Spiel hinzufügen) und starten Sie das Spiel neu.",
-            "dodaj ją do Game Turbo (aplikacja „Bezpieczeństwo” → Game Turbo → dodaj grę) i uruchom grę ponownie.");
+            "dodaj ją do Game Turbo (aplikacja „Bezpieczeństwo” → Game Turbo → dodaj grę) i uruchom grę ponownie.",
+            "ajoutez le jeu à Game Turbo (Sécurité → Game Turbo → Ajouter un jeu) et redémarrez-le.", "aggiungilo a Game Turbo (Sicurezza → Game Turbo → Aggiungi gioco) e riavvia il gioco.", "añade el juego a Game Turbo (Seguridad → Game Turbo → Añadir juego) y reinícialo.", "přidejte hru do Game Turbo (Zabezpečení → Game Turbo → Přidat hru) a znovu ji spusťte.");
         case SAMSUNG: return pick(column,
             "add it to Gaming Hub (Gaming Hub → ⋮ → add games), select the performance profile in Game Booster and restart the game.",
             "добавьте её в Gaming Hub (Gaming Hub → ⋮ → добавить игры), выберите в Game Booster профиль производительности и перезапустите игру.",
             "fügen Sie es zu Gaming Hub hinzu (Gaming Hub → ⋮ → Spiele hinzufügen), wählen Sie in Game Booster das Leistungsprofil und starten Sie das Spiel neu.",
-            "dodaj ją do Gaming Hub (Gaming Hub → ⋮ → dodaj gry), wybierz w Game Booster profil wydajności i uruchom grę ponownie.");
+            "dodaj ją do Gaming Hub (Gaming Hub → ⋮ → dodaj gry), wybierz w Game Booster profil wydajności i uruchom grę ponownie.",
+            "ajoutez le jeu à Gaming Hub (Gaming Hub → ⋮ → Ajouter des jeux), choisissez le profil de performance dans Game Booster et redémarrez-le.", "aggiungilo a Gaming Hub (Gaming Hub → ⋮ → Aggiungi giochi), seleziona il profilo prestazioni in Game Booster e riavvia il gioco.", "añade el juego a Gaming Hub (Gaming Hub → ⋮ → Añadir juegos), elige el perfil de rendimiento en Game Booster y reinícialo.", "přidejte hru do Gaming Hubu (Gaming Hub → ⋮ → Přidat hry), v Game Boosteru vyberte výkonnostní profil a hru znovu spusťte.");
         case OPLUS: return pick(column,
             "add it to Game Assistant (Game Assistant → Add games), turn on GT mode or Pro Gamer mode there and restart the game.",
             "добавьте её в «Мастер игр» («Мастер игр» → «Добавить игры»), включите там «Режим GT» или «игровой режим Pro» и перезапустите игру.",
             "fügen Sie es zum Spielassistenten hinzu (Spielassistent → „Spiele hinzufügen“), schalten Sie dort den GT-Modus oder den Pro Gamer-Modus ein und starten Sie das Spiel neu.",
-            "dodaj ją do Asystenta gier (Asystent gier → „Dodaj gry”), włącz tam Tryb GT lub Tryb Pro Gamer i uruchom grę ponownie.");
+            "dodaj ją do Asystenta gier (Asystent gier → „Dodaj gry”), włącz tam Tryb GT lub Tryb Pro Gamer i uruchom grę ponownie.",
+            "ajoutez le jeu à Assistant de jeu (Assistant de jeu → Ajouter des jeux), activez le mode GT ou Pro Gamer, puis redémarrez le jeu.", "aggiungilo ad Assistente giochi (Assistente giochi → Aggiungi giochi), attiva la modalità GT o Pro Gamer e riavvia il gioco.", "añade el juego a Asistente de juegos (Asistente de juegos → Añadir juegos), activa el modo GT o Pro Gamer y reinicia el juego.", "přidejte hru do Herního asistenta (Herní asistent → Přidat hry), zapněte režim GT nebo Pro Gamer a hru znovu spusťte.");
         case VIVO: return pick(column,
             "add it to Ultra Game Mode (Settings → Ultra Game Mode → add game) and restart the game.",
             "добавьте её в Ultra Game Mode (Настройки → Ultra Game Mode → добавить игру) и перезапустите игру.",
             "fügen Sie es zum Ultra Game Mode hinzu (Einstellungen → Ultra Game Mode → Spiel hinzufügen) und starten Sie das Spiel neu.",
-            "dodaj ją do Ultra Game Mode (Ustawienia → Ultra Game Mode → dodaj grę) i uruchom grę ponownie.");
+            "dodaj ją do Ultra Game Mode (Ustawienia → Ultra Game Mode → dodaj grę) i uruchom grę ponownie.",
+            "ajoutez le jeu à Ultra Game Mode (Paramètres → Ultra Game Mode → Ajouter un jeu) et redémarrez-le.", "aggiungilo a Ultra Game Mode (Impostazioni → Ultra Game Mode → Aggiungi gioco) e riavvia il gioco.", "añade el juego a Ultra Game Mode (Ajustes → Ultra Game Mode → Añadir juego) y reinícialo.", "přidejte hru do Ultra Game Mode (Nastavení → Ultra Game Mode → Přidat hru) a znovu ji spusťte.");
         case HONOR: return pick(column,
             "add it to Game Manager (Settings → Apps → Game Manager → Add games) and restart the game.",
             "добавьте её в Game Manager (Настройки → Приложения → Game Manager → добавить игры) и перезапустите игру.",
             "fügen Sie es zum Game Manager hinzu (Einstellungen → Apps → Game Manager → Spiele hinzufügen) und starten Sie das Spiel neu.",
-            "dodaj ją do Game Manager (Ustawienia → Aplikacje → Game Manager → dodaj gry) i uruchom grę ponownie.");
+            "dodaj ją do Game Manager (Ustawienia → Aplikacje → Game Manager → dodaj gry) i uruchom grę ponownie.",
+            "ajoutez le jeu à Game Manager (Paramètres → Applications → Game Manager → Ajouter des jeux) et redémarrez-le.", "aggiungilo a Game Manager (Impostazioni → App → Game Manager → Aggiungi giochi) e riavvia il gioco.", "añade el juego a Game Manager (Ajustes → Aplicaciones → Game Manager → Añadir juegos) y reinícialo.", "přidejte hru do Game Manageru (Nastavení → Aplikace → Game Manager → Přidat hry) a znovu ji spusťte.");
         default: return "";
         }
     }
 
-    private static String pick(int column, String... texts) { return texts[column >= 0 && column < texts.length ? column : 0]; }
+    private static String pick(int column, String... texts) {
+        if (column >= 0 && column < texts.length && texts[column] != null && !texts[column].isEmpty())
+            return texts[column];
+        return texts[0];
+    }
 
     /** HyperOS by public API only: Xiaomi as the manufacturer (any case) and an OS version. */
     static boolean detected(String manufacturer, String incremental) {

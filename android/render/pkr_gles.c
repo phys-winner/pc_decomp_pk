@@ -92,6 +92,7 @@ typedef struct gl_hit_history {
     uint32_t w, h;
 } gl_hit_history;
 
+enum { GL_GAMMA_LUT_UNIT = 27 };
 enum { GL_HIT_IMAGE_UNIT = 28, GL_HIT_PREVIOUS_UNIT = 29 };
 
 enum { RING_CHUNKS = 16, RING_CHUNK = 1u << 20, RING_MAX = 256 };
@@ -128,6 +129,9 @@ typedef struct gl_state {
     int fsr_ready;
     GLuint fsr_tex[3];
     uint32_t fsr_w[3], fsr_h[3];
+    GLuint gamma_program, gamma_vao, gamma_tex, gamma_sampler[2];
+    uint32_t gamma_generation;
+    int gamma_ready;
     GLuint present_read_fbo;
     /* caches */
     gl_stage *stages;
@@ -1851,7 +1855,7 @@ static void gl_draw(pkr_device *d, const pkr_draw *draw)
     if (draw->ps) upload_block(1, constants, pkr_shader_pack_constants(draw->ps, &d->st, constants, sizeof constants));
     if (!draw->vs || !draw->ps) {
         static pkr_ff_uniforms ff;
-        pkr_ff_uniforms_fill(d, draw, &ff);
+        pkr_ff_uniforms_fill(d, &ff);
         upload_block(2, &ff, sizeof ff);
     }
     float port[16] = {0};
@@ -1861,6 +1865,7 @@ static void gl_draw(pkr_device *d, const pkr_draw *draw)
     port[0] = -1.0f; port[1] = 1.0f / vw; port[2] = 1.0f / vh;
     port[3] = draw->clip_scale;
     port[4] = draw->alpha_ref;
+    port[5] = pkr_ps1_projection(&d->st, draw);
     uint32_t fc = d->st.rs[34];
     port[8] = (float)((fc >> 16) & 255) / 255.0f; port[9] = (float)((fc >> 8) & 255) / 255.0f;
     port[10] = (float)(fc & 255) / 255.0f; port[11] = 1.0f;
@@ -2245,6 +2250,86 @@ static void gpu_timer_poll_begin(void)
     T.next = (T.next + 1) % 6;
 }
 
+static int gl_gamma_init(void)
+{
+    if (G.gamma_ready) return G.gamma_ready > 0;
+    G.gamma_ready = -1;
+    static const char vertex[] =
+        "#version 300 es\n"
+        "out vec2 uv;\n"
+        "void main() {\n"
+        "    vec2 p = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));\n"
+        "    uv = vec2(p.x, 1.0 - p.y);\n"
+        "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+        "}\n";
+    const pkr_lib_builtin *shader = &pkr_shader_library.builtins[PKR_BUILTIN_PRESENT_GAMMA_PS];
+    GLuint vs = compile(GL_VERTEX_SHADER, vertex);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, pkr_shader_library.text + shader->gles);
+    GLuint program = 0;
+    if (vs && fs) {
+        program = glCreateProgram();
+        glAttachShader(program, vs);
+        glAttachShader(program, fs);
+        glLinkProgram(program);
+    }
+    if (vs) glDeleteShader(vs);
+    if (fs) glDeleteShader(fs);
+    if (!program) return 0;
+    GLint linked = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[1024] = "";
+        glGetProgramInfoLog(program, sizeof log, NULL, log);
+        LOGGL("gamma present program failed to link: %s", log);
+        glDeleteProgram(program);
+        return 0;
+    }
+    G.gamma_program = program;
+    glUseProgram(program);
+    G.cur_program = 0;
+    glUniform1i(glGetUniformLocation(program, "bb"), 30);
+    glUniform1i(glGetUniformLocation(program, "gammaRamp"), GL_GAMMA_LUT_UNIT);
+    static const uint32_t nearest_clamp[14] = { [1] = 3, [2] = 3, [3] = 3, [5] = 1, [6] = 1 };
+    static const uint32_t linear_clamp[14] = { [1] = 3, [2] = 3, [3] = 3, [5] = 2, [6] = 2 };
+    G.gamma_sampler[0] = sampler_for(nearest_clamp, 0);
+    G.gamma_sampler[1] = sampler_for(linear_clamp, 0);
+    glGenVertexArrays(1, &G.gamma_vao);
+    glGenTextures(1, &G.gamma_tex);
+    bind_unit_texture(GL_GAMMA_LUT_UNIT, GL_TEXTURE_2D, G.gamma_tex);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_R8, PKR_GAMMA_ENTRIES, 1);
+    glBindSampler(GL_GAMMA_LUT_UNIT, G.gamma_sampler[0]);
+    G.sampler_unit[GL_GAMMA_LUT_UNIT] = G.gamma_sampler[0];
+    G.gamma_ready = 1;
+    return 1;
+}
+
+static void gl_gamma_present(const pkr_device *d, GLuint show, int x, int y, int w, int h, int linear)
+{
+    glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
+    glViewport(x, y, w, h);
+    bind_unit_texture(30, GL_TEXTURE_2D, show);
+    GLuint sampler = G.gamma_sampler[linear];
+    if (G.sampler_unit[30] != sampler) {
+        glBindSampler(30, sampler);
+        G.sampler_unit[30] = sampler;
+    }
+    if (G.gamma_generation != d->gamma_generation) {
+        uint8_t codes[PKR_GAMMA_ENTRIES];
+        pkr_gamma_pack_display(d->gamma_ramp, codes);
+        if (G.active_unit != GL_GAMMA_LUT_UNIT) {
+            glActiveTexture(GL_TEXTURE0 + GL_GAMMA_LUT_UNIT);
+            G.active_unit = GL_GAMMA_LUT_UNIT;
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, PKR_GAMMA_ENTRIES, 1, GL_RED, GL_UNSIGNED_BYTE, codes);
+        G.gamma_generation = d->gamma_generation;
+    }
+    glUseProgram(G.gamma_program);
+    glBindVertexArray(G.gamma_vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(G.vao);
+    G.cur_program = G.gamma_program;
+}
+
 static void gl_present(pkr_device *d)
 {
     census_frame();
@@ -2273,25 +2358,35 @@ static void gl_present(pkr_device *d)
     glBindFramebuffer(GL_FRAMEBUFFER, drawn);
     const GLenum discard = GL_DEPTH_STENCIL_ATTACHMENT;
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &discard);
-    GLuint src = fbo_for(show, 0, 0, 0, GL_TEXTURE_2D, 0);
     int32_t x, y, w, h;
     pkr_fit(show_w, show_h, (uint32_t)sw, (uint32_t)sh, &x, &y, &w, &h);
     /* the interface hop: FSR1 to the size shown, then a 1:1 copy */
     if (pkr_fsr_ui() && (w > (int32_t)show_w || h > (int32_t)show_h) && !(!ui && d->samples > 1)) {
         GLuint out = fsr_target(2, (uint32_t)w, (uint32_t)h);
         if (gl_fsr(show, show_w, show_h, out, (uint32_t)w, (uint32_t)h, 1)) {
-            src = fbo_for(out, 0, 0, 0, GL_TEXTURE_2D, 0);
+            show = out;
             show_w = (uint32_t)w; show_h = (uint32_t)h;
         }
     }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    const int gamma = !d->gamma_identity && gl_gamma_init();
+    if (gamma) {
+        /* Unbind the scene FBO to resolve MSAA before sampling its color texture. */
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    } else {
+        GLuint src = fbo_for(show, 0, 0, 0, GL_TEXTURE_2D, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    }
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
-    glBlitFramebuffer(0, 0, (GLint)show_w, (GLint)show_h, x, y + h, x + w, y, GL_COLOR_BUFFER_BIT,
-        (uint32_t)w == show_w && (uint32_t)h == show_h ? GL_NEAREST : GL_LINEAR);
+    int linear = (uint32_t)w != show_w || (uint32_t)h != show_h;
+    if (gamma)
+        gl_gamma_present(d, show, x, y, w, h, linear);
+    else
+        glBlitFramebuffer(0, 0, (GLint)show_w, (GLint)show_h, x, y + h, x + w, y, GL_COLOR_BUFFER_BIT,
+            linear ? GL_LINEAR : GL_NEAREST);
     int swap = pkr_pace_swap_interval();
     if (swap != G.swap_applied) { eglSwapInterval(G.display, swap); G.swap_applied = swap; }
     unsigned cadence = G.presentation_time && swap ? pkr_presentation_cadence() : 0;

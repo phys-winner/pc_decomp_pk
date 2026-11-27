@@ -16,7 +16,7 @@ final class TouchIcons {
         WEAPON = 10, SEATS = 11, BOARD = 12, MORE = 13, PAUSE = 14, SCORES = 15, MAP = 16, ORDERS = 17,
         BEST = 18, FEIGN = 19, TAUNT = 20, TITAN = 21, HORN = 22, SETTINGS = 23, KEYBOARD = 24, CLOSE = 25,
         BACK = 26, PLAY = 27, MENU = 28, DONE = 29, RESET = 30, DEPLOY = 31, UNDEPLOY = 32,
-        CARDS = 33, ZOOM = 34, PREVIOUS_WEAPON = 35, NEXT_WEAPON = 36;
+        CARDS = 33, ZOOM = 34, PREVIOUS_WEAPON = 35, NEXT_WEAPON = 36, FLASHLIGHT = 37;
     /** The controls' fill colour, also used to cut details out of filled icons. */
     static final int BUTTON_RGB = 0x12161C;
     // UI thread only; created on the first draw.
@@ -28,7 +28,7 @@ final class TouchIcons {
      * paint's style, stroke, cap, join and colour are restored afterwards.
      */
     static boolean draw(Canvas canvas, Paint paint, int icon, float cx, float cy, float size, int color) {
-        if (icon < FIRE || icon > NEXT_WEAPON || !(size > 0)) return false;
+        if (icon < FIRE || icon > FLASHLIGHT || !(size > 0)) return false;
         if (path == null) { path = new Path(); oval = new RectF(); }
         Paint.Style style = paint.getStyle();
         float stroke = paint.getStrokeWidth();
@@ -81,6 +81,7 @@ final class TouchIcons {
             line(canvas, paint, 12, 16, 14.5f, 21.5f); break;
         case CARDS: cards(canvas, paint); break;
         case ZOOM: zoom(canvas, paint); break;
+        case FLASHLIGHT: flashlight(canvas, paint); break;
         case PREVIOUS_WEAPON: case NEXT_WEAPON:
             if (icon == PREVIOUS_WEAPON) canvas.scale(-1, 1, 12, 12);
             line(canvas, paint, 8, 5, 15, 12);
@@ -115,6 +116,26 @@ final class TouchIcons {
         line(c, p, 7, 10, 13, 10); line(c, p, 10, 7, 10, 13);
     }
     private static void line(Canvas c, Paint p, float x0, float y0, float x1, float y1) { c.drawLine(x0, y0, x1, y1, p); }
+    private static void flashlight(Canvas c, Paint p) {
+        c.save();
+        c.rotate(-38, 12, 12);
+        path.reset();
+        path.moveTo(2, 9.5f);
+        path.lineTo(10.5f, 9.5f);
+        path.lineTo(14, 7);
+        path.lineTo(16.5f, 7);
+        path.lineTo(16.5f, 17);
+        path.lineTo(14, 17);
+        path.lineTo(10.5f, 14.5f);
+        path.lineTo(2, 14.5f);
+        path.close();
+        c.drawPath(path, p);
+        line(c, p, 6, 12, 7, 12);
+        line(c, p, 20, 8.5f, 22, 7);
+        line(c, p, 20.5f, 12, 23, 12);
+        line(c, p, 20, 15.5f, 22, 17);
+        c.restore();
+    }
     private static void bullet(Canvas c, Paint p) {
         fill(p);
         path.reset();

@@ -46,7 +46,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -165,6 +171,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (controls != null) controls.postDelayed(this, 200);
         }
     };
+    private static final String[] UI_LANGUAGES = {"ru", "de", "fr", "it", "es", "cs", "pl"};
+    private String launchLanguage = "en";
+    private String uiLanguage = "en";
+
     /** The Android page of the game's options (android/port/Port.lua) answers through the native side. */
     private final Runnable portPoll = new Runnable() {
         @Override public void run() {
@@ -198,7 +208,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 }
                 if (resumed && nativeInLevel() && prefs().getBoolean("touchVisible", true))
                     hintOnce("scoresHintSeen", "Tap the upper-center HUD to show or hide the level results.",
-                        "Коснитесь панели вверху по центру, чтобы показать или скрыть результаты уровня.");
+                        "Коснитесь панели вверху по центру, чтобы показать или скрыть результаты уровня.",
+                        "Tippe oben mittig auf das HUD, um die Level-Ergebnisse ein- oder auszublenden.", "Touchez le haut du HUD, au milieu, pour afficher ou masquer les résultats du niveau.", "Tocca la parte superiore centrale dell’HUD per mostrare o nascondere i risultati del livello.",
+                        "Toca el centro de la parte superior del HUD para mostrar u ocultar los resultados del nivel.", "Klepnutím doprostřed horní části HUDu zobrazíte nebo skryjete výsledky úrovně.", "Dotknij górnej środkowej części HUD-u, aby pokazać lub ukryć wyniki poziomu.");
             } else if (result != Integer.MIN_VALUE && result != Integer.MAX_VALUE - 1) {
                 gameEnded(result);
                 return;
@@ -276,12 +288,24 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private Launch attachLauncher() {
+        Launch attached = null;
         try {
-            return Launch.attach(this);
+            attached = Launch.attach(this);
         } catch (RuntimeException noLauncher) {
             android.util.Log.w("painkiller", "launcher: " + noLauncher);
-            return null;
         }
+        if (!started) {
+            Locale deviceLocale = android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0);
+            String choice = attached == null ? "system" : attached.option(GameLanguage.OPTION);
+            launchLanguage = GameLanguage.resolve(choice, deviceLocale == null ? "" : deviceLocale.getLanguage());
+            setUiLanguage(launchLanguage);
+        }
+        try {
+            android.system.Os.setenv("PORT_LANGUAGE", launchLanguage, true);
+        } catch (android.system.ErrnoException e) {
+            android.util.Log.w("painkiller", "game language environment", e);
+        }
+        return attached;
     }
 
     /** The launcher started this activity again: before the game runs, with this start's choices;
@@ -310,10 +334,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (activity != null && activity.launch != null) activity.launch.exiting(code, null);
     }
 
-    /** The activity's own messages in the launcher's language (Russian or English). */
-    String say(String english, String russian) {
-        String language = launch != null ? launch.language() : Locale.getDefault().getLanguage();
-        return "ru".equals(language) || "uk".equals(language) || "be".equals(language) ? russian : english;
+    /** The activity's own messages use the language active for this game session. */
+    String say(String english, String... translations) {
+        for (int i = 0; i < UI_LANGUAGES.length && i < translations.length; ++i) {
+            if (UI_LANGUAGES[i].equals(uiLanguage)) {
+                String text = translations[i];
+                return text == null || text.isEmpty() ? english : text;
+            }
+        }
+        return english;
     }
 
     /** A message over the black screen when the game cannot start or has stopped; a tap leads to the launcher. */
@@ -332,7 +361,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private void showStatus(String text) {
         if (status == null) return;
-        status.setText(text + "\n\n" + say("Tap to open the launcher.", "Нажмите, чтобы открыть лаунчер."));
+        status.setText(text + "\n\n" + say("Tap to open the launcher.", "Нажмите, чтобы открыть лаунчер.",
+            "Tippe, um den Launcher zu öffnen.", "Touchez pour ouvrir le lanceur.", "Tocca per aprire il launcher.",
+            "Toca para abrir el lanzador.", "Klepnutím otevřete launcher.", "Dotknij, aby otworzyć launcher."));
         status.setVisibility(View.VISIBLE);
         status.bringToFront();
     }
@@ -383,15 +414,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 ? String.format(say("%s is not the file of Painkiller Black Edition 1.64 (GOG) this port is built for. "
                     + "Other versions of the game are not supported.",
                     "%s — не тот файл Painkiller Black Edition 1.64 (GOG), для которой собран порт. "
-                    + "Другие версии игры не поддерживаются."), file)
-                : String.format(say("The game files lack %s.", "В файлах игры нет %s."), file);
+                    + "Другие версии игры не поддерживаются.",
+                    "%s gehört nicht zu Painkiller Black Edition 1.64 (GOG). Der Port unterstützt nur diese Spielversion.", "%s ne provient pas de Painkiller Black Edition 1.64 (GOG). Le port prend uniquement en charge cette version du jeu.", "%s non appartiene a Painkiller Black Edition 1.64 (GOG). Il port supporta solo questa versione del gioco.",
+                    "%s no pertenece a Painkiller Black Edition 1.64 (GOG). El port solo admite esta versión del juego.", "Soubor %s nepatří k Painkiller Black Edition 1.64 (GOG). Port podporuje pouze tuto verzi hry.", "Plik %s nie pochodzi z Painkiller Black Edition 1.64 (GOG). Port obsługuje tylko tę wersję gry."), file)
+                : String.format(say("The game files lack %s.", "В файлах игры нет %s.",
+                    "In den Spieldateien fehlt %s.", "Il manque %s dans les fichiers du jeu.", "Manca %s nei file di gioco.",
+                    "Falta %s en los archivos del juego.", "V souborech hry chybí %s.", "W plikach gry brakuje %s."), file);
             showStatus(reason);
             if (launch != null) launch.failed(reason);
             return;
         }
         if (launch != null) launch.exited(code);
         showStatus(String.format(Locale.ROOT, say("The game stopped: code %d. Log: %s/painkiller.log",
-            "Игра остановилась: код %d. Журнал: %s/painkiller.log"), code, userdataDir()));
+            "Игра остановилась: код %d. Журнал: %s/painkiller.log",
+            "Das Spiel wurde beendet: Code %d. Protokoll: %s/painkiller.log", "Le jeu s’est arrêté : code %d. Journal : %s/painkiller.log", "Il gioco si è arrestato: codice %d. Log: %s/painkiller.log",
+            "El juego se ha detenido: código %d. Registro: %s/painkiller.log", "Hra se zastavila: kód %d. Protokol: %s/painkiller.log", "Gra została zatrzymana: kod %d. Dziennik: %s/painkiller.log"), code, userdataDir()));
     }
 
     /** The launcher, which shows this game (and why it did not start, when it did not). An engine
@@ -406,13 +443,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private void quitToLauncher() {
         new android.app.AlertDialog.Builder(this)
             .setMessage(say("Quit the game and open the launcher? Unsaved progress will be lost.",
-                "Выйти из игры в лаунчер? Несохранённый прогресс будет потерян."))
-            .setPositiveButton(say("Quit", "Выйти"), (dialog, which) -> {
+                "Выйти из игры в лаунчер? Несохранённый прогресс будет потерян.",
+                "Spiel beenden und Launcher öffnen? Ungespeicherter Fortschritt geht verloren.", "Quitter le jeu et ouvrir le lanceur ? La progression non sauvegardée sera perdue.", "Uscire dal gioco e aprire il launcher? I progressi non salvati andranno persi.",
+                "¿Salir del juego y abrir el lanzador? Se perderá el progreso sin guardar.", "Ukončit hru a otevřít launcher? Neuložený postup se ztratí.", "Zakończyć grę i otworzyć launcher? Niezapisane postępy przepadną."))
+            .setPositiveButton(say("Quit", "Выйти",
+                "Beenden", "Quitter", "Esci",
+                "Salir", "Ukončit", "Wyjdź"), (dialog, which) -> {
                 android.util.Log.i("painkiller", "quit to launcher");
                 if (launch != null) launch.exited(0);
                 else toLauncher();
             })
-            .setNegativeButton(say("Cancel", "Отмена"), null)
+            .setNegativeButton(say("Cancel", "Отмена",
+                "Abbrechen", "Annuler", "Annulla",
+                "Cancelar", "Zrušit", "Anuluj"), null)
             .show();
     }
 
@@ -537,10 +580,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         gyro.update(play, clamp(p.getInt("gyroMode", 0), 0, 4), clamp(p.getInt("gyroPct", 100), 10, 300));
     }
 
-    void hintOnce(String key, String english, String russian) {
+    void hintOnce(String key, String english, String... translations) {
         if (prefs().getBoolean(key, false)) return;
         prefs().edit().putBoolean(key, true).apply();
-        Toast.makeText(this, say(english, russian), Toast.LENGTH_LONG).show();
+        Toast.makeText(this, say(english, translations), Toast.LENGTH_LONG).show();
     }
 
     private void showBloomWarning() {
@@ -549,10 +592,16 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (prefs().getBoolean("bloomWarningSeen", false)) return;
         prefs().edit().putBoolean("bloomWarningSeen", true).apply();
         showModal(new AlertDialog.Builder(this)
-            .setTitle(say("Bloom", "Ореол"))
+            .setTitle(say("Bloom", "Ореол",
+                "Bloom", "Halo lumineux", "Bloom",
+                "Resplandor", "Záře", "Poświata"))
             .setMessage(say("Enabling Bloom causes graphical artifacts.",
-                "Включение настройки «Ореол» приводит к графическим артефактам."))
-            .setPositiveButton(say("OK", "Понятно"), null));
+                "Включение настройки «Ореол» приводит к графическим артефактам.",
+                "Aktivierter Bloom verursacht Grafikfehler.", "L’effet de halo provoque des défauts d’affichage.", "L’attivazione del Bloom causa artefatti grafici.",
+                "Activar el resplandor causa defectos gráficos.", "Zapnutí záře způsobuje chyby v obrazu.", "Włączenie poświaty powoduje błędy graficzne."))
+            .setPositiveButton(say("OK", "Понятно",
+                "OK", "OK", "OK",
+                "Aceptar", "OK", "OK"), null));
     }
 
     private void offerTouchControls() {
@@ -568,14 +617,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (touchPromptShown || modal != null || layoutEditor != null || editorShown) return;
         touchPromptShown = true;
         touchPrompt = showModal(new AlertDialog.Builder(this)
-            .setTitle(say("Touch controls", "Сенсорное управление"))
+            .setTitle(say("Touch controls", "Сенсорное управление",
+                "Touch-Steuerung", "Commandes tactiles", "Comandi touch",
+                "Controles táctiles", "Dotykové ovládání", "Sterowanie dotykowe"))
             .setMessage(connected
                 ? say("A gamepad or a keyboard and mouse is connected. Hide the on-screen controls?",
-                    "Подключён геймпад или клавиатура с мышью. Скрыть экранные кнопки?")
+                    "Подключён геймпад или клавиатура с мышью. Скрыть экранные кнопки?",
+                    "Ein Gamepad oder Tastatur und Maus sind verbunden. Bildschirmsteuerung ausblenden?", "Une manette ou un clavier et une souris sont connectés. Masquer les commandes à l’écran ?", "È connesso un gamepad oppure una tastiera con mouse. Nascondere i comandi su schermo?",
+                    "Hay un mando o un teclado y ratón conectados. ¿Ocultar los controles en pantalla?", "Je připojen gamepad nebo klávesnice a myš. Skrýt ovládání na obrazovce?", "Podłączono pad lub klawiaturę i mysz. Ukryć sterowanie ekranowe?")
                 : say("No gamepad or keyboard and mouse is connected. Show the on-screen controls?",
-                    "Геймпад и комплект из клавиатуры и мыши не обнаружены. Показать экранные кнопки?"))
-            .setNegativeButton(say("Keep as is", "Оставить"), null)
-            .setPositiveButton(connected ? say("Hide", "Скрыть") : say("Show", "Показать"), (dialog, which) -> {
+                    "Геймпад и комплект из клавиатуры и мыши не обнаружены. Показать экранные кнопки?",
+                    "Kein Gamepad und keine Tastatur mit Maus verbunden. Bildschirmsteuerung anzeigen?", "Aucune manette ni aucun ensemble clavier-souris connecté. Afficher les commandes à l’écran ?", "Non è connesso un gamepad né una tastiera con mouse. Mostrare i comandi su schermo?",
+                    "No hay un mando ni un teclado con ratón conectados. ¿Mostrar los controles en pantalla?", "Není připojen gamepad ani klávesnice s myší. Zobrazit ovládání na obrazovce?", "Nie podłączono pada ani klawiatury z myszą. Pokazać sterowanie ekranowe?"))
+            .setNegativeButton(say("Keep as is", "Оставить",
+                "Beibehalten", "Garder tel quel", "Lascia com’è",
+                "Dejar igual", "Ponechat", "Bez zmian"), null)
+            .setPositiveButton(connected ? say("Hide", "Скрыть",
+                "Ausblenden", "Masquer", "Nascondi",
+                "Ocultar", "Skrýt", "Ukryj") : say("Show", "Показать",
+                "Anzeigen", "Afficher", "Mostra",
+                "Mostrar", "Zobrazit", "Pokaż"), (dialog, which) -> {
                 if (connected != physical.externalControlsAvailable()) return;
                 prefs().edit().putBoolean("touchVisible", !connected).apply();
                 controls.reloadSettings();
@@ -606,10 +667,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override public boolean pauseOptions() {
         if (!running() || !nativeInLevel() || !prefs().getBoolean("cheats", false)) return false;
         if (modal != null) return true;
-        String[] choices = {say("Control settings", "Настройки управления"), say("Cheats", "Читы"),
-            say("Game menu", "Меню игры")};
+        String[] choices = {say("Control settings", "Настройки управления",
+            "Steuerungseinstellungen", "Réglages des commandes", "Impostazioni comandi",
+            "Ajustes de control", "Nastavení ovládání", "Ustawienia sterowania"), say("Cheats", "Читы",
+            "Cheats", "Triche", "Trucchi",
+            "Trucos", "Cheaty", "Kody"),
+            say("Game menu", "Меню игры",
+                "Spielmenü", "Menu du jeu", "Menu di gioco",
+                "Menú del juego", "Herní nabídka", "Menu gry")};
         showModal(new AlertDialog.Builder(this)
-            .setTitle(say("Pause", "Пауза"))
+            .setTitle(say("Pause", "Пауза",
+                "Pause", "Pause", "Pausa",
+                "Pausa", "Pauza", "Pauza"))
             .setItems(choices, (dialog, choice) -> controls.post(() -> {
                 if (choice == 0) {
                     nativeControlOptions();
@@ -618,28 +687,62 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 else if (choice == 1) showCheats();
                 else back();
             }))
-            .setNegativeButton(say("Resume", "Продолжить"), null));
+            .setNegativeButton(say("Resume", "Продолжить",
+                "Fortsetzen", "Reprendre", "Riprendi",
+                "Continuar", "Pokračovat", "Wznów"), null));
         return true;
     }
 
     private void showCheats() {
         String[] commands = {
-            say("Full ammo", "Полный боезапас"), say("All weapons", "Всё оружие"),
-            say("Restore health and armour", "Восстановить здоровье и броню"),
-            say("Health, armour and ammo", "Здоровье, броня и боезапас"), say("Invulnerability", "Неуязвимость"),
-            say("Always gib enemies", "Разрывать врагов на части"), say("Weaken enemies", "Ослабить врагов"),
-            say("99,999 gold", "99 999 золота"), say("Haste", "Ускорение"), say("Demon morph", "Превращение в демона"),
-            say("Weapon modifier", "Модификатор оружия"), say("Keep bodies", "Сохранять тела"),
-            say("Keep decals", "Сохранять следы попаданий")
+            say("Full ammo", "Полный боезапас",
+                "Volle Munition", "Munitions au maximum", "Munizioni al massimo",
+                "Munición al máximo", "Plná munice", "Pełna amunicja"), say("All weapons", "Всё оружие",
+                "Alle Waffen", "Toutes les armes", "Tutte le armi",
+                "Todas las armas", "Všechny zbraně", "Wszystkie bronie"),
+            say("Restore health and armour", "Восстановить здоровье и броню",
+                "Gesundheit und Rüstung auffüllen", "Rétablir la santé et l’armure", "Ripristina salute e armatura",
+                "Restaurar salud y armadura", "Doplnit zdraví a zbroj", "Przywróć zdrowie i pancerz"),
+            say("Health, armour and ammo", "Здоровье, броня и боезапас",
+                "Gesundheit, Rüstung und Munition", "Santé, armure et munitions", "Salute, armatura e munizioni",
+                "Salud, armadura y munición", "Zdraví, zbroj a munice", "Zdrowie, pancerz i amunicja"), say("Invulnerability", "Неуязвимость",
+                "Unverwundbarkeit", "Invulnérabilité", "Invulnerabilità",
+                "Invulnerabilidad", "Nezranitelnost", "Nietykalność"),
+            say("Always gib enemies", "Разрывать врагов на части",
+                "Gegner immer zerfetzen", "Déchiqueter tous les ennemis", "Fai sempre a pezzi i nemici",
+                "Despedazar siempre a los enemigos", "Vždy roztrhat nepřátele", "Zawsze rozrywaj wrogów"), say("Weaken enemies", "Ослабить врагов",
+                "Gegner schwächen", "Affaiblir les ennemis", "Indebolisci i nemici",
+                "Debilitar a los enemigos", "Oslabit nepřátele", "Osłab wrogów"),
+            say("99,999 gold", "99 999 золота",
+                "99.999 Gold", "99 999 pièces d’or", "99.999 oro",
+                "99 999 de oro", "99 999 zlata", "99 999 złota"), say("Haste", "Ускорение",
+                "Eile", "Vitesse accrue", "Velocità aumentata",
+                "Velocidad aumentada", "Zrychlení", "Przyspieszenie"), say("Demon morph", "Превращение в демона",
+                "Dämonenverwandlung", "Transformation en démon", "Trasformazione in demone",
+                "Transformación en demonio", "Proměna v démona", "Przemiana w demona"),
+            say("Weapon modifier", "Модификатор оружия",
+                "Waffenmodifikator", "Modificateur d’armes", "Modificatore armi",
+                "Modificador de armas", "Modifikátor zbraní", "Modyfikator broni"), say("Keep bodies", "Сохранять тела",
+                "Leichen behalten", "Garder les corps", "Mantieni i cadaveri",
+                "Conservar los cadáveres", "Ponechat těla", "Zachowaj ciała"),
+            say("Keep decals", "Сохранять следы попаданий",
+                "Trefferspuren behalten", "Garder les traces d’impact", "Mantieni i segni dei colpi",
+                "Conservar las marcas de impacto", "Ponechat stopy zásahů", "Zachowaj ślady trafień")
         };
         showModal(new AlertDialog.Builder(this)
-            .setTitle(say("Cheats", "Читы"))
+            .setTitle(say("Cheats", "Читы",
+                "Cheats", "Triche", "Trucchi",
+                "Trucos", "Cheaty", "Kody"))
             .setItems(commands, (dialog, command) -> {
                 if (!nativeCheat(command)) Toast.makeText(this,
                     say("Cheats are available on the first two difficulties in single-player.",
-                        "Читы доступны на первых двух сложностях одиночной игры."), Toast.LENGTH_LONG).show();
+                        "Читы доступны на первых двух сложностях одиночной игры.",
+                        "Cheats sind im Einzelspieler auf den ersten beiden Schwierigkeitsgraden verfügbar.", "Les codes de triche sont disponibles en solo dans les deux premières difficultés.", "I trucchi sono disponibili nei primi due livelli di difficoltà in giocatore singolo.",
+                        "Los trucos están disponibles en las dos primeras dificultades de un jugador.", "Cheaty jsou dostupné ve hře pro jednoho hráče na prvních dvou obtížnostech.", "Kody działają w grze jednoosobowej na dwóch najniższych poziomach trudności."), Toast.LENGTH_LONG).show();
             })
-            .setNegativeButton(say("Close", "Закрыть"), null));
+            .setNegativeButton(say("Close", "Закрыть",
+                "Schließen", "Fermer", "Chiudi",
+                "Cerrar", "Zavřít", "Zamknij"), null));
     }
 
     /** Back closes the port panels. Otherwise it is the game's Escape, including a movie skip. */
@@ -774,13 +877,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         File game = gameFolder();
         if (!storageGranted()) {
             refuse(String.format(say("Painkiller needs access to all files to read %s. Allow it in the launcher.",
-                "Painkiller нужен доступ ко всем файлам, чтобы читать %s. Разрешите его в лаунчере."), game));
+                "Painkiller нужен доступ ко всем файлам, чтобы читать %s. Разрешите его в лаунчере.",
+                "Painkiller braucht Zugriff auf alle Dateien, um %s zu lesen. Erlaube den Zugriff im Launcher.", "Painkiller doit accéder à tous les fichiers pour lire %s. Autorisez-le dans le lanceur.", "Painkiller richiede l’accesso a tutti i file per leggere %s. Concedilo nel launcher.",
+                "Painkiller necesita acceso a todos los archivos para leer %s. Concédelo en el lanzador.", "Painkiller potřebuje přístup ke všem souborům, aby mohl číst %s. Povolte jej v launcheru.", "Painkiller potrzebuje dostępu do wszystkich plików, aby odczytać %s. Zezwól w launcherze."), game));
             return;
         }
         String mounted = android.system.Os.getenv("PORT_MOUNT_GAME");
         if ((mounted == null || mounted.isEmpty()) && (!exists(game, "Bin/Painkiller.exe") || !exists(game, "Data"))) {
             refuse(String.format(say("Painkiller files not found in %s. Choose the game folder in the launcher.",
-                "Файлы Painkiller не найдены в %s. Выберите папку игры в лаунчере."), game));
+                "Файлы Painkiller не найдены в %s. Выберите папку игры в лаунчере.",
+                "Keine Painkiller-Dateien in %s gefunden. Wähle den Spielordner im Launcher.", "Fichiers de Painkiller introuvables dans %s. Choisissez le dossier du jeu dans le lanceur.", "File di Painkiller non trovati in %s. Scegli la cartella del gioco nel launcher.",
+                "No se han encontrado los archivos de Painkiller en %s. Elige la carpeta del juego en el lanzador.", "Soubory Painkilleru nebyly v %s nalezeny. Vyberte složku hry v launcheru.", "Nie znaleziono plików Painkillera w %s. Wybierz folder gry w launcherze."), game));
             return;
         }
         if (!displayApplied) {
@@ -793,7 +900,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // A selected game folder can be anywhere; the separate save folder may not exist yet.
         if (!userdata.isDirectory() && !userdata.mkdirs() && !userdata.isDirectory()) {
             refuse(String.format(say("Could not create the Painkiller save and log folder: %s.",
-                "Не удалось создать папку сохранений и журнала Painkiller: %s."), userdata));
+                "Не удалось создать папку сохранений и журнала Painkiller: %s.",
+                "Ordner für Painkiller-Spielstände und -Protokolle konnte nicht erstellt werden: %s.", "Impossible de créer le dossier des sauvegardes et journaux de Painkiller : %s.", "Impossibile creare la cartella di salvataggi e log di Painkiller: %s.",
+                "No se ha podido crear la carpeta de partidas y registros de Painkiller: %s.", "Složku pro uložené pozice a protokoly Painkilleru se nepodařilo vytvořit: %s.", "Nie udało się utworzyć folderu zapisów i dzienników Painkillera: %s."), userdata));
             return;
         }
         if (!fixesChecked) {
@@ -803,7 +912,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             android.util.Log.i("painkiller", "fix compilation: " + FixPack.choice(fixes, gameplay) + " carried=" + fixesFound);
             if (fixesFound && (fixes || gameplay)) {
                 if (status != null) {
-                    status.setText(say("Preparing Randomguy7's Fix Compilation...", "Подготовка Fix Compilation от Randomguy7..."));
+                    status.setText(say("Preparing Randomguy7's Fix Compilation...", "Подготовка Fix Compilation от Randomguy7...",
+                        "Fix Compilation von Randomguy7 wird vorbereitet...", "Préparation de la Fix Compilation de Randomguy7...", "Preparazione di Fix Compilation di Randomguy7...",
+                        "Preparando Fix Compilation de Randomguy7...", "Příprava Fix Compilation od Randomguy7...", "Przygotowywanie Fix Compilation od Randomguy7..."));
                     status.setVisibility(View.VISIBLE);
                     status.bringToFront();
                 }
@@ -831,6 +942,16 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         } catch (android.system.ErrnoException e) {
             android.util.Log.w("painkiller", "PK_MODS: " + e);
         }
+        try {
+            writeLanguageLoader(userdata);
+        } catch (IOException e) {
+            android.util.Log.w("painkiller", "cannot prepare language loader", e);
+            refuse(say("Could not prepare the game language in the save folder.",
+                "Не удалось подготовить язык игры в папке сохранений.",
+                "Spielsprache konnte im Speicherordner nicht vorbereitet werden.", "Impossible de préparer la langue du jeu dans le dossier des sauvegardes.", "Impossibile predisporre la lingua del gioco nella cartella dei salvataggi.",
+                "No se ha podido preparar el idioma del juego en la carpeta de partidas.", "Jazyk hry se nepodařilo připravit ve složce uložených pozic.", "Nie udało się przygotować języka gry w folderze zapisów."));
+            return;
+        }
         reportPreviousExit();
         SharedPreferences prefs = prefs();
         int render = clamp(prefs.getInt("renderScale", 100), 25, 100);
@@ -843,13 +964,35 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             getAssets(), false, render, logical[0], logical[1],
             prefs.getBoolean("fsrWorld", false), prefs.getBoolean("fsrUi", false));
         if (rc != 0) {
-            refuse(String.format(Locale.ROOT, say("Could not start the game: error %d.", "Не удалось запустить игру: ошибка %d."), rc));
+            refuse(String.format(Locale.ROOT, say("Could not start the game: error %d.", "Не удалось запустить игру: ошибка %d.",
+                "Spiel konnte nicht gestartet werden: Fehler %d.", "Impossible de lancer le jeu : erreur %d.", "Impossibile avviare il gioco: errore %d.",
+                "No se ha podido iniciar el juego: error %d.", "Hru se nepodařilo spustit: chyba %d.", "Nie udało się uruchomić gry: błąd %d."), rc));
             return;
         }
         started = true;
         if (status != null) status.setVisibility(View.GONE);
         controls.post(statusPoll);
         maybeHelp();
+    }
+
+    /** The lifted engine reads this overlay before either the stock or gameplay-layer text loader. */
+    private void writeLanguageLoader(File userdata) throws IOException {
+        File scripts = new File(userdata, "overlay/Data/LScripts");
+        Files.createDirectories(scripts.toPath());
+        File temporary = File.createTempFile("loader-", ".tmp", scripts);
+        try {
+            try (InputStream script = getAssets().open("port/Loader.lua");
+                 FileOutputStream out = new FileOutputStream(temporary)) {
+                out.write(("local launcherLanguage = \"" + launchLanguage + "\"\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+                byte[] buffer = new byte[4096];
+                for (int n; (n = script.read(buffer)) != -1;) out.write(buffer, 0, n);
+            }
+            Files.move(temporary.toPath(), new File(scripts, "Loader.lua").toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary.toPath());
+        }
     }
 
     /** The launcher's game folder (Bin and Data of the installed game); the port's default without it. */
@@ -1101,11 +1244,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return out.toString();
     }
 
+    private void setUiLanguage(String language) {
+        if (language.equals(uiLanguage)) return;
+        uiLanguage = language;
+        if (controls != null) controls.refreshLanguage();
+    }
+
     /** The page's answer: settings in its units, then commands. */
     private void applyPortReply(String reply) {
         SharedPreferences p = prefs();
         SharedPreferences.Editor e = p.edit();
-        boolean touch = false, pace = false, bloomWarning = false;
+        boolean settings = false, touch = false, pace = false, bloomWarning = false;
         java.util.List<String> commands = new java.util.ArrayList<>();
         for (String line : reply.split("\n")) {
             if (line.startsWith("!")) { commands.add(line.substring(1)); continue; }
@@ -1114,6 +1263,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String key = line.substring(0, eq);
             int value;
             try { value = Integer.parseInt(line.substring(eq + 1).trim()); } catch (NumberFormatException bad) { continue; }
+            if ("uiLanguage".equals(key)) {
+                String language = GameLanguage.codeForId(value);
+                setUiLanguage(language == null ? "en" : language);
+                continue;
+            }
+            settings = true;
             switch (key) {
             case "bloomWarning": bloomWarning = value != 0; break;
             case "renderScale": e.putInt("renderScale", clamp(value, 25, 100)); break;
@@ -1146,6 +1301,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             default: break;
             }
         }
+        if (!settings && commands.isEmpty()) return;
         e.commit();
         bloomWarningPending |= bloomWarning;
         showBloomWarning();
@@ -1155,7 +1311,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (touch) offerTouchControls();
         if (p.getBoolean("cheats", false)) hintOnce("cheatsHintSeen",
             "In a single-player level, press Pause and choose Cheats.",
-            "В одиночном уровне нажмите «Паузу» и выберите «Читы».");
+            "В одиночном уровне нажмите «Паузу» и выберите «Читы».",
+            "Drücke im Einzelspieler Pause und wähle Cheats.", "En solo, mettez la partie en pause et choisissez Triche.", "In un livello per giocatore singolo, metti in pausa e scegli Trucchi.",
+            "En un nivel de un jugador, pulsa Pausa y elige Trucos.", "V úrovni pro jednoho hráče stiskněte Pauza a vyberte Cheaty.", "Na poziomie dla jednego gracza naciśnij Pauza i wybierz Kody.");
         nativePortValues(portValues());
         for (String command : commands) {
             android.util.Log.i("painkiller", "options page: " + command);

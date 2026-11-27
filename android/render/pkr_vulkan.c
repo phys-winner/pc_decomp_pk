@@ -46,7 +46,7 @@ extern int pkr_trace_frame;
  * them are Vulkan 1.0 core, VK_KHR_surface, VK_KHR_android_surface or VK_KHR_swapchain. */
 #define PKR_VK_GLOBAL(X) X(vkCreateInstance)
 #define PKR_VK_INSTANCE(X)     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties)     X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFeatures) X(vkGetPhysicalDeviceQueueFamilyProperties)     X(vkGetPhysicalDeviceFormatProperties) X(vkEnumerateDeviceExtensionProperties) X(vkCreateDevice)     X(vkGetDeviceProcAddr) X(vkCreateAndroidSurfaceKHR) X(vkDestroySurfaceKHR)     X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR)     X(vkGetPhysicalDeviceSurfacePresentModesKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR)
-#define PKR_VK_DEVICE(X)     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkQueuePresentKHR)     X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory)     X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory)     X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory)     X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler)     X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreatePipelineCache) X(vkGetPipelineCacheData)     X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout)     X(vkCreateDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets)     X(vkCreateRenderPass) X(vkDestroyRenderPass) X(vkCreateFramebuffer) X(vkDestroyFramebuffer)     X(vkCreateCommandPool) X(vkResetCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer)     X(vkCreateFence) X(vkResetFences) X(vkGetFenceStatus) X(vkWaitForFences) X(vkCreateSemaphore) X(vkDestroySemaphore)     X(vkCreateQueryPool) X(vkGetQueryPoolResults)     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR)     X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets)     X(vkCmdBindVertexBuffers) X(vkCmdBindIndexBuffer) X(vkCmdDraw) X(vkCmdDrawIndexed)     X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference)     X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdPushConstants) X(vkCmdClearAttachments)     X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdCopyImage) X(vkCmdBlitImage)     X(vkCmdBeginQuery) X(vkCmdEndQuery) X(vkCmdResetQueryPool)
+#define PKR_VK_DEVICE(X)     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkQueuePresentKHR)     X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory)     X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory)     X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory)     X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler)     X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreatePipelineCache) X(vkGetPipelineCacheData)     X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout)     X(vkCreateDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets)     X(vkCreateRenderPass) X(vkDestroyRenderPass) X(vkCreateFramebuffer) X(vkDestroyFramebuffer)     X(vkCreateCommandPool) X(vkResetCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer)     X(vkCreateFence) X(vkResetFences) X(vkGetFenceStatus) X(vkWaitForFences) X(vkCreateSemaphore) X(vkDestroySemaphore)     X(vkCreateQueryPool) X(vkGetQueryPoolResults)     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR)     X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets)     X(vkCmdBindVertexBuffers) X(vkCmdBindIndexBuffer) X(vkCmdDraw) X(vkCmdDrawIndexed)     X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference)     X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdPushConstants) X(vkCmdClearAttachments)     X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdCopyImage) X(vkCmdBlitImage)     X(vkCmdBeginQuery) X(vkCmdEndQuery) X(vkCmdResetQueryPool)
 #define PKR_VK_DECLARE(name) static PFN_##name name;
 PKR_VK_GLOBAL(PKR_VK_DECLARE)
 PKR_VK_INSTANCE(PKR_VK_DECLARE)
@@ -150,6 +150,8 @@ typedef struct vk_slot {
     int dpool_count, dpool_cur;
     uint32_t serial;              /* the serial its fence signals */
     int submitted;
+    vk_tex gamma_lut;
+    uint32_t gamma_generation;
 } vk_slot;
 
 typedef struct vk_target {
@@ -235,9 +237,12 @@ typedef struct vk_state {
     VkDescriptorSetLayout dsl, present_dsl;
     VkPipelineLayout layout, present_layout;
     VkPipeline present_pipe;
+    VkDescriptorSetLayout gamma_dsl;
+    VkPipelineLayout gamma_layout;
+    VkPipeline gamma_pipe;
     VkRenderPass present_rp;
     VkFormat present_format;
-    VkSampler present_sampler;
+    VkSampler present_sampler, gamma_sampler;
     vk_tex dummy[3];              /* black 2D, cube, 3D */
     VkBuffer default_vb; vk_mem default_vb_mem;
     VkQueryPool qpool;
@@ -1730,7 +1735,7 @@ static void vk_draw(pkr_device *d, const pkr_draw *draw)
     if (draw->ps) offs[1] = ubo_put(constants, pkr_shader_pack_constants(draw->ps, &d->st, constants, sizeof constants));
     if (!draw->vs || !draw->ps) {
         static pkr_ff_uniforms ffu;
-        pkr_ff_uniforms_fill(d, draw, &ffu);
+        pkr_ff_uniforms_fill(d, &ffu);
         offs[2] = ubo_put(&ffu, sizeof ffu);
     }
     float port[16] = { 0 };
@@ -1740,6 +1745,7 @@ static void vk_draw(pkr_device *d, const pkr_draw *draw)
     port[0] = -1.0f; port[1] = 1.0f / vw; port[2] = 1.0f / vh;
     port[3] = draw->clip_scale;
     port[4] = draw->alpha_ref;
+    port[5] = pkr_ps1_projection(&d->st, draw);
     uint32_t fc = rs[34];
     port[8] = (float)((fc >> 16) & 255) / 255.0f; port[9] = (float)((fc >> 8) & 255) / 255.0f;
     port[10] = (float)(fc & 255) / 255.0f; port[11] = 1.0f;
@@ -2050,7 +2056,7 @@ static int swapchain_create(void)
     }
     V.swapchain = sc;
     V.sc_format = fmt.format; V.sc_extent = extent; V.sc_transform = transform;
-    if (!V.present_pipe || V.present_format != fmt.format) {
+    if (!V.present_pipe || !V.gamma_pipe || V.present_format != fmt.format) {
         if (!present_init(fmt.format)) {
             LOGVK("present pass failed");
             V.sc_result = VK_ERROR_INITIALIZATION_FAILED; V.sc_failed = "the present pass (render pass, pipeline)";
@@ -2172,6 +2178,30 @@ static void slot_next(void)
 static void vk_ui_promote(pkr_device *d);
 static int vk_fsr(vk_tex *src, vk_tex *dst, vk_tex *mid);
 
+static int vk_gamma_prepare(const pkr_device *d, vk_slot *s)
+{
+    if (s->gamma_generation == d->gamma_generation) return 1;
+    vk_tex *lut = &s->gamma_lut;
+    static const uint8_t identity[4] = { PKR_SW_R, PKR_SW_G, PKR_SW_B, PKR_SW_A };
+    if (!lut->image && !tex_init(lut, PKR_TEX_2D, VK_FORMAT_R8G8_UNORM,
+        PKR_GAMMA_ENTRIES, 1, 1, 1, identity, 0, 0, 1, 0)) return 0;
+    if (!lut->view) return 0;
+    /* This slot's fence has signaled. The staging ring tracks the new upload's serial. */
+    uint32_t offset = ring_alloc(&V.staging, 2 * PKR_GAMMA_ENTRIES, 16);
+    pkr_gamma_pack(d->gamma_ramp, V.staging.mem.map + offset);
+    VkCommandBuffer cb = pre_cb();
+    transition(cb, lut, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkBufferImageCopy copy = { 0 };
+    copy.bufferOffset = offset;
+    copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy.imageSubresource.layerCount = 1;
+    copy.imageExtent = (VkExtent3D){ PKR_GAMMA_ENTRIES, 1, 1 };
+    vkCmdCopyBufferToImage(cb, V.staging.buf, lut->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    transition(cb, lut, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    s->gamma_generation = d->gamma_generation;
+    return 1;
+}
+
 static void vk_present(pkr_device *d)
 {
     if (!V.ready) return;
@@ -2233,6 +2263,8 @@ static void vk_present(pkr_device *d)
     VkCommandBuffer cb = main_cb();
     transition(cb, show, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     show->used = V.serial;
+    int gamma = !d->gamma_identity && vk_gamma_prepare(d, s);
+    VkPipelineLayout layout = gamma ? V.gamma_layout : V.present_layout;
     VkClearValue black = { 0 };
     black.color.float32[3] = 1.0f;
     VkRenderPassBeginInfo bi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
@@ -2240,22 +2272,28 @@ static void vk_present(pkr_device *d)
     bi.renderArea.extent = V.sc_extent;
     bi.clearValueCount = 1; bi.pClearValues = &black;
     vkCmdBeginRenderPass(cb, &bi, VK_SUBPASS_CONTENTS_INLINE);
-    VkDescriptorSet set = descriptor_alloc(V.present_dsl);
+    VkDescriptorSet set = descriptor_alloc(gamma ? V.gamma_dsl : V.present_dsl);
     if (set) {
-        VkDescriptorImageInfo ii = { V.present_sampler, show->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-        w.dstSet = set; w.dstBinding = 0; w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
-        vkUpdateDescriptorSets(V.dev, 1, &w, 0, NULL);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, V.present_pipe);
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, V.present_layout, 0, 1, &set, 0, NULL);
+        VkDescriptorImageInfo ii[2];
+        VkWriteDescriptorSet writes[2];
+        int count = gamma ? 2 : 1;
+        for (int i = 0; i < count; ++i) {
+            ii[i] = (VkDescriptorImageInfo){ i ? V.gamma_sampler : V.present_sampler, i ? s->gamma_lut.view : show->view,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            writes[i] = (VkWriteDescriptorSet){ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+            writes[i].dstSet = set; writes[i].dstBinding = (uint32_t)i; writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; writes[i].pImageInfo = &ii[i];
+        }
+        vkUpdateDescriptorSets(V.dev, count, writes, 0, NULL);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, gamma ? V.gamma_pipe : V.present_pipe);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, NULL);
         VkViewport vp = { 0, 0, (float)V.sc_extent.width, (float)V.sc_extent.height, 0, 1 };
         VkRect2D sc = { { 0, 0 }, V.sc_extent };
         vkCmdSetViewport(cb, 0, 1, &vp);
         vkCmdSetScissor(cb, 0, 1, &sc);
         float pos[8];
         present_corners(show->width, show->height, pos);
-        vkCmdPushConstants(cb, V.present_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof pos, pos);
+        vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof pos, pos);
         vkCmdDraw(cb, 4, 1, 0, 0);
     }
     vkCmdEndRenderPass(cb);
@@ -2388,6 +2426,7 @@ static VkShaderModule raw_module(int which)
 static int present_init(VkFormat format)
 {
     if (V.present_pipe) { vkDestroyPipeline(V.dev, V.present_pipe, NULL); V.present_pipe = VK_NULL_HANDLE; }
+    if (V.gamma_pipe) { vkDestroyPipeline(V.dev, V.gamma_pipe, NULL); V.gamma_pipe = VK_NULL_HANDLE; }
     if (V.present_rp) { vkDestroyRenderPass(V.dev, V.present_rp, NULL); V.present_rp = VK_NULL_HANDLE; }
     V.present_format = format;
     VkAttachmentDescription at = { 0 };
@@ -2407,20 +2446,35 @@ static int present_init(VkFormat format)
     rci.attachmentCount = 1; rci.pAttachments = &at; rci.subpassCount = 1; rci.pSubpasses = &sp;
     rci.dependencyCount = 1; rci.pDependencies = &dep;
     if (vkCreateRenderPass(V.dev, &rci, NULL, &V.present_rp) != VK_SUCCESS) return 0;
-    VkDescriptorSetLayoutBinding b = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL };
+    VkDescriptorSetLayoutBinding b[] = {
+        { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+        { 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+    };
     VkDescriptorSetLayoutCreateInfo dci = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-    dci.bindingCount = 1; dci.pBindings = &b;
-    if (!V.present_dsl) vkCreateDescriptorSetLayout(V.dev, &dci, NULL, &V.present_dsl);
+    dci.bindingCount = 1; dci.pBindings = b;
+    if (!V.present_dsl && vkCreateDescriptorSetLayout(V.dev, &dci, NULL, &V.present_dsl) != VK_SUCCESS) return 0;
+    dci.bindingCount = 2;
+    if (!V.gamma_dsl && vkCreateDescriptorSetLayout(V.dev, &dci, NULL, &V.gamma_dsl) != VK_SUCCESS) return 0;
     VkPushConstantRange pr = { VK_SHADER_STAGE_VERTEX_BIT, 0, 32 };
     VkPipelineLayoutCreateInfo lci = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
     lci.setLayoutCount = 1; lci.pSetLayouts = &V.present_dsl; lci.pushConstantRangeCount = 1; lci.pPushConstantRanges = &pr;
-    if (!V.present_layout) vkCreatePipelineLayout(V.dev, &lci, NULL, &V.present_layout);
+    if (!V.present_layout && vkCreatePipelineLayout(V.dev, &lci, NULL, &V.present_layout) != VK_SUCCESS) return 0;
+    lci.pSetLayouts = &V.gamma_dsl;
+    if (!V.gamma_layout && vkCreatePipelineLayout(V.dev, &lci, NULL, &V.gamma_layout) != VK_SUCCESS) return 0;
     VkSamplerCreateInfo sci = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
     sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if (!V.present_sampler) vkCreateSampler(V.dev, &sci, NULL, &V.present_sampler);
+    if (!V.present_sampler && vkCreateSampler(V.dev, &sci, NULL, &V.present_sampler) != VK_SUCCESS) return 0;
+    sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
+    if (!V.gamma_sampler && vkCreateSampler(V.dev, &sci, NULL, &V.gamma_sampler) != VK_SUCCESS) return 0;
     VkShaderModule vs = raw_module(PKR_BUILTIN_PRESENT_VS), fs = raw_module(PKR_BUILTIN_PRESENT_PS);
-    if (!vs || !fs) return 0;
+    VkShaderModule gamma_fs = raw_module(PKR_BUILTIN_PRESENT_GAMMA_PS);
+    if (!vs || !fs || !gamma_fs) {
+        vkDestroyShaderModule(V.dev, gamma_fs, NULL);
+        vkDestroyShaderModule(V.dev, fs, NULL);
+        vkDestroyShaderModule(V.dev, vs, NULL);
+        return 0;
+    }
     VkPipelineShaderStageCreateInfo st[2] = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO },
                                               { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO } };
     st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = vs; st[0].pName = "main";
@@ -2446,6 +2500,18 @@ static int present_init(VkFormat format)
     ci.pViewportState = &vp; ci.pRasterizationState = &rs; ci.pMultisampleState = &ms; ci.pColorBlendState = &cb;
     ci.pDynamicState = &dy; ci.layout = V.present_layout; ci.renderPass = V.present_rp;
     VkResult r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &V.present_pipe);
+    if (r == VK_SUCCESS) {
+        VkBool32 srgb = format == VK_FORMAT_R8G8B8_SRGB || format == VK_FORMAT_B8G8R8_SRGB ||
+            format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_B8G8R8A8_SRGB ||
+            format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
+        VkSpecializationMapEntry entry = { 0, 0, sizeof srgb };
+        VkSpecializationInfo spec = { 1, &entry, sizeof srgb, &srgb };
+        st[1].module = gamma_fs;
+        st[1].pSpecializationInfo = &spec;
+        ci.layout = V.gamma_layout;
+        r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &V.gamma_pipe);
+    }
+    vkDestroyShaderModule(V.dev, gamma_fs, NULL);
     vkDestroyShaderModule(V.dev, vs, NULL);
     vkDestroyShaderModule(V.dev, fs, NULL);
     return r == VK_SUCCESS;
@@ -3079,6 +3145,7 @@ static void vk_shutdown(pkr_device *d)
     vkDeviceWaitIdle(V.dev);
     int pending = V.deferred_count;
     hit_release_history();
+    for (int i = 0; i < FRAMES; ++i) tex_release(&V.slots[i].gamma_lut);
     for (int i = pending; i < V.deferred_count; ++i) deferred_destroy(&V.deferred[i]);
     V.deferred_count = pending;
     vkDestroyPipeline(V.dev, V.hit_reduce, NULL);
@@ -3089,6 +3156,14 @@ static void vk_shutdown(pkr_device *d)
     V.hit_reduce = V.hit_blend[0] = V.hit_blend[1] = VK_NULL_HANDLE;
     V.hit_layout = VK_NULL_HANDLE;
     V.hit_dsl = VK_NULL_HANDLE;
+    vkDestroyPipeline(V.dev, V.gamma_pipe, NULL);
+    vkDestroyPipelineLayout(V.dev, V.gamma_layout, NULL);
+    vkDestroyDescriptorSetLayout(V.dev, V.gamma_dsl, NULL);
+    vkDestroySampler(V.dev, V.gamma_sampler, NULL);
+    V.gamma_pipe = VK_NULL_HANDLE;
+    V.gamma_layout = VK_NULL_HANDLE;
+    V.gamma_dsl = VK_NULL_HANDLE;
+    V.gamma_sampler = VK_NULL_HANDLE;
     pkr_lib_forget_modules();          /* the programs' modules belong to this VkDevice */
     pipeline_cache_save();
     V.ready = 0;

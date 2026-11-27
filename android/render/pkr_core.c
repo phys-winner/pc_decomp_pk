@@ -357,7 +357,7 @@ void pkr_draw_primitive(pkr_device *d, uint32_t type, uint32_t start, uint32_t p
     draw.min_index = min_index;
     draw.vertex_count = vertices;
     draw.vs = d->st.vs;
-    draw.ps = d->st.ps;
+    draw.ps = pkr_shader_for_textures(d->st.ps, &d->st);
     draw.clip_scale = pk_weapon_fov_clip_scale();
     const uint32_t *rs = d->st.rs;
     uint32_t func = rs[25], ref = rs[24] & 255u;

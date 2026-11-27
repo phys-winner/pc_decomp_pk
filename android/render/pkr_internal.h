@@ -23,6 +23,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "pkr_gamma.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -143,6 +144,9 @@ typedef struct pkr_shader {
     uint32_t sampler_types;       /* 2 bits per sampler register (0 2D, 1 cube, 2 volume) */
     uint32_t samplers;            /* bit per used sampler register */
     uint32_t id;
+    uint8_t *bytecode;            /* original PS1 bytes for draw-time sampler targets */
+    uint32_t targets;             /* sampler override key of this variant */
+    struct pkr_shader *next_variant;
 } pkr_shader;
 
 /* An engine shader handle (slots 33/34/38): what SetShader binds. */
@@ -240,6 +244,10 @@ typedef struct pkr_device {
     int backend_kind;
     const pkr_backend *be;
     void *be_state;
+
+    uint16_t gamma_ramp[PKR_GAMMA_ENTRIES];
+    uint32_t gamma_generation;
+    int gamma_identity;
 
     /* Engine-visible facts */
     uint32_t hwclass;
@@ -369,6 +377,8 @@ uint32_t pkr_prim_vertices(uint32_t type, uint32_t prims);
 
 /* Fixed function (pkr_ff.c): the state as the constants of shaders/ff.vert and ff.frag */
 void pkr_ff_key_build(const pkr_device *d, const pkr_draw *draw, pkr_ff_key *key, int need_vs, int need_ps);
+uint32_t pkr_texture_projection_count(uint32_t flags, int vertex_shader);
+float pkr_ps1_projection(const pkr_state *st, const pkr_draw *draw);
 /* (constant id, value) pairs of a fixed-function half; returns the count. */
 int pkr_ff_spec(const pkr_ff_key *key, int pixel, uint32_t *ids, int32_t *values, int cap);
 int pkr_ff_valid(const pkr_ff_key *key, int pixel);
@@ -398,11 +408,12 @@ typedef struct pkr_ff_uniforms {
     float bumpenv[PKR_STAGES][4];
     float alpha_ref[4];
 } pkr_ff_uniforms;
-void pkr_ff_uniforms_fill(const pkr_device *d, const pkr_draw *draw, pkr_ff_uniforms *u);
+void pkr_ff_uniforms_fill(const pkr_device *d, pkr_ff_uniforms *u);
 
 /* Shaders (pkr_shader.c): entries of the build-time library, no translation */
 pkr_shader *pkr_shader_create(pkr_device *d, int pixel, const uint8_t *bytecode, uint32_t size);
-pkr_shader *pkr_shader_from_library(const struct pkr_lib_shader *lib);
+pkr_shader *pkr_shader_from_library(const struct pkr_lib_shader *lib, const uint8_t *bytecode);
+pkr_shader *pkr_shader_for_textures(pkr_shader *s, const pkr_state *st);
 void pkr_shader_release(pkr_device *d, pkr_shader *s);
 uint32_t pkr_bytecode_size(uint32_t va);
 const char *pkr_shader_text(const pkr_shader *s);       /* GLSL body (traces, OpenGL ES) */

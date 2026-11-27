@@ -21,10 +21,21 @@ end
 
 PortMenu = PortMenu or {}
 
-local russian = Cfg.Language == "russian"
-local function L(english, rus)
-	if russian then return rus end
-	return english
+-- Translation arguments follow this order.
+local language = Cfg.Language
+local columns = { english = 1, russian = 2, german = 3, french = 4,
+	italian = 5, spanish = 6, czech = 7, polish = 8 }
+local column = columns[language] or 1
+local glyphs = PortTextGlyphs and PortTextGlyphs[language]
+local function L(english, ...)
+	local text = arg[column - 1]
+	if not text or text == "" then text = english end
+	if glyphs then
+		-- Lua 5.0 has no Unicode library. Each lookup converts one UTF-8
+		-- character into the byte understood by the current game font.
+		text = string.gsub(text, "[\194-\244][\128-\191]+", function(char) return glyphs[char] or "?" end)
+	end
+	return text
 end
 
 --------------------------------------------------------------- the port's link
@@ -193,9 +204,11 @@ local advanced = VideoOptions.items.AdvancedTab
 if advanced and advanced.items and not advanced.items.PortDamageBlur then
 	advanced.items.PortDamageBlur = {
 		type = MenuItemTypes.Checkbox,
-		text = L("Hit blur", "Размытие при ударе"),
+		text = L("Hit blur", "Размытие при ударе",
+			"Trefferunschärfe", "Flou d’impact", "Sfocatura da impatto", "Desenfoque al recibir daño", "Rozmytí při zásahu", "Rozmycie po trafieniu"),
 		desc = L("Blurs the picture when a monster hits you; it costs frame rate",
-			"Размывает изображение при ударе монстра; снижает частоту кадров"),
+			"Размывает изображение при ударе монстра; снижает частоту кадров",
+			"Verwischt das Bild bei einem Monstertreffer. Kann die Bildrate senken.", "Floute l’image quand un monstre vous touche. Peut réduire les FPS.", "Sfoca l’immagine quando un mostro ti colpisce. Può ridurre gli FPS.", "Difumina la imagen cuando te golpea un monstruo. Puede bajar los FPS.", "Rozmaže obraz při zásahu od nestvůry. Může snížit snímkovou frekvenci.", "Rozmywa obraz po trafieniu przez potwora. Może obniżyć liczbę klatek."),
 		option = "PortDamageBlur",
 		valueOn = true,
 		valueOff = false,
@@ -336,16 +349,22 @@ function PortMenu:BuildRates(displayHz)
 		table.insert(vals, v); table.insert(names, label); table.insert(fps, n)
 	end
 	if displayHz > 0 then
-		add(-2, displayHz / 2, string.format("%s / 2 (%.1f)", L("Screen", "Экран"), displayHz / 2))
-		add(-3, displayHz / 3, string.format("%s / 3 (%.1f)", L("Screen", "Экран"), displayHz / 3))
+		add(-2, displayHz / 2, string.format("%s / 2 (%.1f)", L("Screen", "Экран",
+			"Bildschirm", "Écran", "Schermo", "Pantalla", "Obrazovka", "Ekran"), displayHz / 2))
+		add(-3, displayHz / 3, string.format("%s / 3 (%.1f)", L("Screen", "Экран",
+			"Bildschirm", "Écran", "Schermo", "Pantalla", "Obrazovka", "Ekran"), displayHz / 3))
 	end
-	add(0, displayHz, L("Follow screen", "По экрану"))
+	add(0, displayHz, L("Follow screen", "По экрану",
+		"Wie Bildschirm", "Selon l’écran", "Come lo schermo", "Según pantalla", "Podle obrazovky", "Według ekranu"))
 	local fixed = { 30, 45, 60, 90, 120 }
-	for i = 1, table.getn(fixed) do add(fixed[i], fixed[i], string.format("%d %s", fixed[i], L("fps", "кадр/с"))) end
-	add(1000, 1000000, L("Off", "Нет"))
+	for i = 1, table.getn(fixed) do add(fixed[i], fixed[i], string.format("%d %s", fixed[i], L("fps", "кадр/с",
+		"FPS", "i/s", "FPS", "FPS", "FPS", "kl./s"))) end
+	add(1000, 1000000, L("Off", "Нет",
+		"Aus", "Désactivé", "No", "No", "Vypnuto", "Wył."))
 	local found = false
 	for i = 1, table.getn(vals) do if vals[i] == Cfg.PortFpsCap then found = true end end
-	if not found then add(Cfg.PortFpsCap, Cfg.PortFpsCap, string.format("%.1f %s", Cfg.PortFpsCap, L("fps", "кадр/с"))) end
+	if not found then add(Cfg.PortFpsCap, Cfg.PortFpsCap, string.format("%.1f %s", Cfg.PortFpsCap, L("fps", "кадр/с",
+		"FPS", "i/s", "FPS", "FPS", "FPS", "kl./s"))) end
 	return vals, names
 end
 
@@ -357,8 +376,8 @@ function PortMenu:Sync(touchVisible, displayHz)
 	end
 end
 
-local restart = L("Takes effect after the game restarts", "Применяется после перезапуска игры")
-
+local restart = L("Takes effect after the game restarts", "Применяется после перезапуска игры",
+	"Wirksam nach einem Neustart des Spiels", "Appliqué au redémarrage du jeu", "Si applica al riavvio del gioco", "Se aplica al reiniciar el juego", "Projeví se po restartu hry", "Zadziała po ponownym uruchomieniu")
 PortOptions = {
 	bgStartFrame = { 120, 243, 268 },
 	bgEndFrame   = { 180, 267, 291 },
@@ -382,7 +401,8 @@ PortOptions = {
 		RenderScale =
 		{
 			type = MenuItemTypes.Slider,
-			text = L("World scale", "Масштаб мира"),
+			text = L("World scale", "Масштаб мира",
+				"Weltauflösung", "Échelle du monde", "Scala del mondo", "Escala del mundo", "Měřítko světa", "Skala świata"),
 			desc = restart,
 			option = "PortRenderScale",
 			minValue = 25,
@@ -395,7 +415,8 @@ PortOptions = {
 		UIPercent =
 		{
 			type = MenuItemTypes.Slider,
-			text = L("Interface", "Интерфейс"),
+			text = L("Interface", "Интерфейс",
+				"Oberfläche", "Interface", "Interfaccia", "Interfaz", "Rozhraní", "Interfejs"),
 			desc = restart,
 			option = "PortUIPercent",
 			minValue = 100,
@@ -408,7 +429,8 @@ PortOptions = {
 		FsrWorld =
 		{
 			type = MenuItemTypes.Checkbox,
-			text = L("FSR1: world", "FSR1: мир"),
+			text = L("FSR1: world", "FSR1: мир",
+				"FSR1: Welt", "FSR1 : monde", "FSR1: mondo", "FSR1: mundo", "FSR1: svět", "FSR1: świat"),
 			desc = restart,
 			option = "PortFsrWorld",
 			valueOn = true,
@@ -422,7 +444,8 @@ PortOptions = {
 		FsrUi =
 		{
 			type = MenuItemTypes.Checkbox,
-			text = L("FSR1: interface", "FSR1: интерфейс"),
+			text = L("FSR1: interface", "FSR1: интерфейс",
+				"FSR1: Oberfläche", "FSR1 : interface", "FSR1: interfaccia", "FSR1: interfaz", "FSR1: rozhraní", "FSR1: interfejs"),
 			desc = restart,
 			option = "PortFsrUi",
 			valueOn = true,
@@ -436,12 +459,15 @@ PortOptions = {
 		FpsCap =
 		{
 			type = MenuItemTypes.TextButtonEx,
-			text = L("Frame limit", "Лимит кадров"),
+			text = L("Frame limit", "Лимит кадров",
+				"FPS-Limit", "Limite d’images/s", "Limite FPS", "Límite de FPS", "Limit FPS", "Limit FPS"),
 			desc = L("Highest frame rate; a faster screen does not raise it. Off: no limit, for benchmarks",
-				"Наибольшая частота кадров; более быстрый экран её не меняет. Нет: без лимита, для бенчмарка"),
+				"Наибольшая частота кадров; более быстрый экран её не меняет. Нет: без лимита, для бенчмарка",
+				"Maximale Bildrate, auch bei schnellerem Display. Aus: unbegrenzt für Benchmarks.", "Cadence maximale, même avec un écran plus rapide. Désactivé : illimité pour les tests.", "Frequenza massima, anche su schermi più veloci. No: illimitata per i benchmark.", "FPS máximos, incluso en pantallas más rápidas. No: sin límite, para pruebas.", "Nejvyšší snímková frekvence i na rychlejším displeji. Vypnuto: bez limitu pro testy.", "Maksymalna liczba klatek, także na szybszym ekranie. Wył.: bez limitu do testów."),
 			option = "PortFpsCap",
 			values = { 0 },
-			visible = { L("Follow screen", "По экрану") },
+			visible = { L("Follow screen", "По экрану",
+				"Wie Bildschirm", "Selon l’écran", "Come lo schermo", "Según pantalla", "Podle obrazovky", "Według ekranu") },
 			x = -1,
 			y = 255,
 			action = "",
@@ -460,8 +486,10 @@ PortOptions = {
 		TouchVisible =
 		{
 			type = MenuItemTypes.Checkbox,
-			text = L("On-screen controls", "Кнопки на экране"),
-			desc = L("Touch controls during play", "Сенсорное управление во время игры"),
+			text = L("On-screen controls", "Кнопки на экране",
+				"Bildschirmsteuerung", "Commandes à l’écran", "Comandi su schermo", "Controles en pantalla", "Ovládání na obrazovce", "Sterowanie ekranowe"),
+			desc = L("Touch controls during play", "Сенсорное управление во время игры",
+				"Touch-Steuerung im Spiel", "Commandes tactiles en jeu", "Comandi touch durante il gioco", "Controles táctiles durante la partida", "Dotykové ovládání při hraní", "Sterowanie dotykowe w grze"),
 			option = "PortTouchVisible",
 			valueOn = true,
 			valueOff = false,
@@ -474,8 +502,10 @@ PortOptions = {
 		TouchLeft =
 		{
 			type = MenuItemTypes.Checkbox,
-			text = L("Left-handed", "Левша"),
-			desc = L("Mirrors the stick and the combat buttons", "Меняет местами стик и боевые кнопки"),
+			text = L("Left-handed", "Левша",
+				"Linkshändig", "Mode gaucher", "Modalità mancini", "Modo zurdo", "Pro leváky", "Tryb leworęczny"),
+			desc = L("Mirrors the stick and the combat buttons", "Меняет местами стик и боевые кнопки",
+				"Vertauscht Stick und Kampftasten", "Inverse le stick et les boutons de combat", "Scambia lo stick e i pulsanti di combattimento", "Intercambia la palanca y los botones de combate", "Prohodí páčku a bojová tlačítka", "Zamienia miejscami drążek i przyciski walki"),
 			option = "PortTouchLeft",
 			valueOn = true,
 			valueOff = false,
@@ -488,8 +518,10 @@ PortOptions = {
 		TouchLook =
 		{
 			type = MenuItemTypes.Slider,
-			text = L("Look speed", "Обзор"),
-			desc = L("How far the camera turns for a finger's drag", "Насколько поворачивается камера за движение пальца"),
+			text = L("Look speed", "Обзор",
+				"Blicktempo", "Vitesse du regard", "Velocità visuale", "Velocidad de cámara", "Rychlost rozhlížení", "Szybkość rozglądania"),
+			desc = L("How far the camera turns for a finger's drag", "Насколько поворачивается камера за движение пальца",
+				"Bestimmt, wie weit eine Fingerbewegung die Kamera dreht.", "Distance de rotation de la caméra quand vous glissez le doigt.", "Quanto ruota la visuale quando scorri con il dito.", "Cuánto gira la cámara al deslizar el dedo.", "O kolik se kamera natočí při tažení prstem.", "Jak daleko obraca się kamera przy przesunięciu palca."),
 			option = "PortTouchLook",
 			minValue = 20,
 			maxValue = 300,
@@ -501,8 +533,10 @@ PortOptions = {
 		TouchOpacity =
 		{
 			type = MenuItemTypes.Slider,
-			text = L("Button look", "Яркость кнопок"),
-			desc = L("How solid the buttons are drawn", "Насколько плотно нарисованы кнопки"),
+			text = L("Button look", "Яркость кнопок",
+				"Tastendeckkraft", "Opacité des boutons", "Opacità dei pulsanti", "Opacidad de botones", "Krytí tlačítek", "Krycie przycisków"),
+			desc = L("How solid the buttons are drawn", "Насколько плотно нарисованы кнопки",
+				"Legt die allgemeine Deckkraft der Tasten fest.", "Règle l’opacité générale des boutons.", "Regola l’opacità generale dei pulsanti.", "Ajusta la opacidad general de los botones.", "Nastaví celkové krytí tlačítek.", "Ustawia ogólne krycie przycisków."),
 			option = "PortTouchOpacity",
 			minValue = 20,
 			maxValue = 100,
@@ -514,8 +548,10 @@ PortOptions = {
 		TouchScale =
 		{
 			type = MenuItemTypes.Slider,
-			text = L("Button size", "Размер кнопок"),
-			desc = L("Size of the combat buttons and the stick", "Размер боевых кнопок и стика"),
+			text = L("Button size", "Размер кнопок",
+				"Tastengröße", "Taille des boutons", "Dimensione pulsanti", "Tamaño de botones", "Velikost tlačítek", "Rozmiar przycisków"),
+			desc = L("Size of the combat buttons and the stick", "Размер боевых кнопок и стика",
+				"Größe der Kampftasten und des Sticks", "Taille des boutons de combat et du stick", "Dimensione dei pulsanti di combattimento e dello stick", "Tamaño de la palanca y los botones de combate", "Velikost bojových tlačítek a páčky", "Rozmiar przycisków walki i drążka"),
 			option = "PortTouchScale",
 			minValue = 65,
 			maxValue = 160,
@@ -527,8 +563,10 @@ PortOptions = {
 		TouchInvertY =
 		{
 			type = MenuItemTypes.Checkbox,
-			text = L("Invert look", "Инверсия обзора"),
-			desc = L("A drag up looks down", "Движение пальца вверх наклоняет взгляд вниз"),
+			text = L("Invert look", "Инверсия обзора",
+				"Blickrichtung umkehren", "Inverser le regard", "Inverti visuale", "Invertir cámara", "Obrátit rozhlížení", "Odwróć rozglądanie"),
+			desc = L("A drag up looks down", "Движение пальца вверх наклоняет взгляд вниз",
+				"Nach oben wischen lenkt den Blick nach unten.", "Glisser vers le haut fait regarder vers le bas.", "Scorri verso l’alto per guardare in basso.", "Desliza hacia arriba para mirar hacia abajo.", "Tažením nahoru se díváte dolů.", "Ruch palcem w górę kieruje widok w dół."),
 			option = "PortTouchInvertY",
 			valueOn = true,
 			valueOff = false,
@@ -541,9 +579,11 @@ PortOptions = {
 		TouchStaticStick =
 		{
 			type = MenuItemTypes.Checkbox,
-			text = L("Fixed stick", "Стик на месте"),
+			text = L("Fixed stick", "Стик на месте",
+				"Fester Stick", "Stick fixe", "Stick fisso", "Palanca fija", "Pevná páčka", "Stały drążek"),
 			desc = L("The stick stays where it is drawn instead of following the thumb",
-				"Стик остаётся на месте, а не следует за пальцем"),
+				"Стик остаётся на месте, а не следует за пальцем",
+				"Der Stick bleibt an seiner Position, auch wenn der Daumen sich bewegt.", "Le stick reste à sa place quand le pouce bouge.", "Lo stick rimane nella sua posizione quando muovi il pollice.", "La palanca se queda en su sitio aunque muevas el pulgar.", "Páčka zůstává na místě i při pohybu palce.", "Drążek pozostaje na miejscu mimo ruchu kciuka."),
 			option = "PortTouchStaticStick",
 			valueOn = true,
 			valueOff = false,
@@ -556,8 +596,10 @@ PortOptions = {
 		TouchAcceleration =
 		{
 			type = MenuItemTypes.Checkbox,
-			text = L("Look acceleration", "Ускорение обзора"),
-			desc = L("A quick swipe turns further than a slow one", "Быстрый жест поворачивает дальше медленного"),
+			text = L("Look acceleration", "Ускорение обзора",
+				"Blickbeschleunigung", "Accélération du regard", "Accelerazione visuale", "Aceleración de cámara", "Zrychlení rozhlížení", "Przyspieszenie rozglądania"),
+			desc = L("A quick swipe turns further than a slow one", "Быстрый жест поворачивает дальше медленного",
+				"Schnelles Wischen dreht die Kamera weiter als langsames Wischen.", "Un geste rapide fait tourner davantage la caméra.", "Uno scorrimento rapido ruota di più la visuale.", "Un deslizamiento rápido gira más la cámara que uno lento.", "Rychlé přejetí otočí kameru více než pomalé.", "Szybkie przesunięcie obraca kamerę dalej niż powolne."),
 			option = "PortTouchAcceleration",
 			valueOn = true,
 			valueOff = false,
@@ -569,8 +611,11 @@ PortOptions = {
 
 		EditLayout =
 		{
-			text = L("Arrange buttons", "Расстановка кнопок"),
-			desc = L("Move and resize the touch controls", "Переместить кнопки и изменить их размер"),
+			text = L("Arrange buttons", "Расстановка кнопок",
+				"Tasten anordnen", "Placer les boutons", "Disponi i pulsanti", "Colocar botones", "Rozmístit tlačítka", "Rozmieść przyciski"),
+			desc = L("Move, resize and set the opacity of each touch control",
+				"Перемещение, размер и прозрачность отдельных кнопок",
+				"Position, Größe und Deckkraft jedes Touch-Elements ändern.", "Déplacez et redimensionnez chaque commande et réglez son opacité.", "Sposta, ridimensiona e regola l’opacità di ogni comando touch.", "Mueve, cambia el tamaño y ajusta la opacidad de cada control táctil.", "Přesouvejte ovládací prvky a upravujte jejich velikost a krytí.", "Przesuwaj elementy sterowania i zmieniaj ich rozmiar oraz krycie."),
 			x = -1,
 			y = 590,
 			align = MenuAlign.Right,
@@ -580,11 +625,15 @@ PortOptions = {
 
 		Restart =
 		{
-			text = L("Restart the game", "Перезапустить игру"),
-			desc = L("Applies the scales and FSR; unsaved progress is lost",
-				"Применяет масштаб и FSR; несохранённый прогресс будет потерян"),
-			x = 640,
-			y = 700,
+			text = L("Restart the game", "Перезапустить игру",
+				"Spiel neu starten", "Redémarrer le jeu", "Riavvia il gioco", "Reiniciar el juego", "Restartovat hru", "Uruchom grę ponownie"),
+			desc = L("Applies scales and FSR. Unsaved progress is lost.",
+				"Применяет масштаб и FSR. Несохранённый прогресс будет потерян.",
+				"Übernimmt Skalierung und FSR. Ungespeicherter Fortschritt geht verloren.", "Applique les échelles et le FSR. La progression non sauvegardée sera perdue.", "Applica scala e FSR. I progressi non salvati andranno persi.", "Aplica la escala y el FSR. Se perderá el progreso sin guardar.", "Použije měřítko a FSR. Neuložený postup se ztratí.", "Stosuje skalę i FSR. Niezapisane postępy przepadną."),
+			-- Item descriptions share the footer below this row.
+			x = 925,
+			y = 655,
+			align = MenuAlign.Right,
 			action = "PainMenu:ApplySettings(); PortMenu:Apply(); Cfg:Save(); PortMenu:Send('restart')",
 		},
 	}
@@ -595,12 +644,28 @@ PortAdvancedOptions = {
 	fontBigSize = 30, sliderWidth = 300,
 	backAction = "PainMenu:ApplySettings(); PortMenu:Apply(); Cfg:Save(); PainMenu:ActivateScreen(PortOptions)",
 	items = {
-		HudScale = { type = MenuItemTypes.Slider, text = L("HUD size", "Размер интерфейса игры"), desc = L("Size of the gameplay HUD", "Размер игрового интерфейса"), option = "PortHudScale", minValue = 65, maxValue = 140, x = 140, y = 125, action = "" },
-		PlayerFov = { type = MenuItemTypes.TextButtonEx, text = L("Player field of view", "Угол обзора игрока"), desc = L("Default keeps the game's original 95 degree view", "По умолчанию сохраняется исходный угол 95 градусов"), option = "PortPlayerFov", values = { 0, 60, 70, 80, 90, 95, 100, 110, 120, 130 }, visible = { L("Default", "По умолчанию"), "60", "70", "80", "90", "95", "100", "110", "120", "130" }, x = -1, y = 185, action = "", align = MenuAlign.Left },
-		WeaponFov = { type = MenuItemTypes.TextButtonEx, text = L("Weapon field of view", "Угол обзора оружия"), desc = L("Default keeps the game's original weapon view", "По умолчанию сохраняется исходный вид оружия"), option = "PortWeaponFov", values = { 0, 45, 55, 65, 75, 85, 95, 105, 115, 130 }, visible = { L("Default", "По умолчанию"), "45", "55", "65", "75", "85", "95", "105", "115", "130" }, x = -1, y = 245, action = "", align = MenuAlign.Left },
-		GyroMode = { type = MenuItemTypes.TextButtonEx, text = L("Gyroscope", "Гироскоп"), desc = "", option = "PortGyroMode", values = { 0, 1, 2, 3, 4 }, visible = { L("Off", "Нет"), L("Aim", "Прицел"), L("Fire", "Стрельба"), L("Aim or fire", "Прицел или стрельба"), L("Always", "Всегда") }, x = -1, y = 305, action = "", align = MenuAlign.Left },
-		GyroSensitivity = { type = MenuItemTypes.Slider, text = L("Gyroscope sensitivity", "Чувствительность гироскопа"), desc = "", option = "PortGyroPct", minValue = 10, maxValue = 300, x = 140, y = 365, action = "" },
-		Cheats = { type = MenuItemTypes.Checkbox, text = L("Enable cheats", "Разрешить читы"), desc = "", option = "PortCheats", valueOn = true, valueOff = false, x = -1, y = 425, action = "", align = MenuAlign.Left },
+		HudScale = { type = MenuItemTypes.Slider, text = L("HUD size", "Размер интерфейса игры",
+			"HUD-Größe", "Taille du HUD", "Dimensione HUD", "Tamaño del HUD", "Velikost HUDu", "Rozmiar HUD-u"), desc = L("Size of the gameplay HUD", "Размер игрового интерфейса",
+			"Größe der HUD-Anzeigen im Spiel", "Taille des infos affichées en jeu", "Dimensione dell’interfaccia in partita", "Tamaño del HUD durante la partida", "Velikost herních ukazatelů", "Rozmiar elementów HUD-u w grze"), option = "PortHudScale", minValue = 65, maxValue = 140, x = 140, y = 125, action = "" },
+		PlayerFov = { type = MenuItemTypes.TextButtonEx, text = L("Player field of view", "Угол обзора игрока",
+			"Sichtfeld", "Champ de vision", "Campo visivo", "Campo de visión", "Zorné pole", "Pole widzenia"), desc = L("Default keeps the game's original 95 degree view", "По умолчанию сохраняется исходный угол 95 градусов",
+			"Standard behält das ursprüngliche Sichtfeld von 95 Grad bei.", "Par défaut, le jeu garde son champ de vision d’origine de 95 degrés.", "Predefinito mantiene il campo visivo originale di 95 gradi.", "Por defecto mantiene los 95 grados originales del juego.", "Výchozí volba ponechá původních 95 stupňů.", "Domyślne zachowuje oryginalny kąt 95 stopni."), option = "PortPlayerFov", values = { 0, 60, 70, 80, 90, 95, 100, 110, 120, 130 }, visible = { L("Default", "По умолчанию",
+			"Standard", "Par défaut", "Predefinito", "Por defecto", "Výchozí", "Domyślne"), "60", "70", "80", "90", "95", "100", "110", "120", "130" }, x = -1, y = 185, action = "", align = MenuAlign.Left },
+		WeaponFov = { type = MenuItemTypes.TextButtonEx, text = L("Weapon field of view", "Угол обзора оружия",
+			"Waffen-Sichtfeld", "Champ de vision de l’arme", "Campo visivo arma", "Campo de visión del arma", "Zorné pole zbraně", "Pole widzenia broni"), desc = L("Default keeps the game's original weapon view", "По умолчанию сохраняется исходный вид оружия",
+			"Standard behält die ursprüngliche Waffenansicht bei.", "Par défaut, le jeu garde la vue d’origine de l’arme.", "Predefinito mantiene la visuale originale dell’arma.", "Por defecto mantiene la vista original del arma.", "Výchozí volba ponechá původní pohled na zbraň.", "Domyślne zachowuje oryginalny widok broni."), option = "PortWeaponFov", values = { 0, 45, 55, 65, 75, 85, 95, 105, 115, 130 }, visible = { L("Default", "По умолчанию",
+			"Standard", "Par défaut", "Predefinito", "Por defecto", "Výchozí", "Domyślne"), "45", "55", "65", "75", "85", "95", "105", "115", "130" }, x = -1, y = 245, action = "", align = MenuAlign.Left },
+		GyroMode = { type = MenuItemTypes.TextButtonEx, text = L("Gyroscope", "Гироскоп",
+			"Gyroskop", "Gyroscope", "Giroscopio", "Giroscopio", "Gyroskop", "Żyroskop"), desc = "", option = "PortGyroMode", values = { 0, 1, 2, 3, 4 }, visible = { L("Off", "Нет",
+			"Aus", "Désactivé", "No", "No", "Vypnuto", "Wył."), L("Aim", "Прицел",
+			"Zielen", "Visée", "Mira", "Apuntar", "Míření", "Celowanie"), L("Fire", "Стрельба",
+			"Feuern", "Tir", "Fuoco", "Disparar", "Střelba", "Strzelanie"), L("Aim or fire", "Прицел или стрельба",
+			"Zielen oder feuern", "Visée ou tir", "Mira o fuoco", "Apuntar o disparar", "Míření nebo střelba", "Celowanie lub strzelanie"), L("Always", "Всегда",
+			"Immer", "Toujours", "Sempre", "Siempre", "Vždy", "Zawsze") }, x = -1, y = 305, action = "", align = MenuAlign.Left },
+		GyroSensitivity = { type = MenuItemTypes.Slider, text = L("Gyroscope sensitivity", "Чувствительность гироскопа",
+			"Gyroskop-Empfindlichkeit", "Sensibilité du gyroscope", "Sensibilità giroscopio", "Sensibilidad del giroscopio", "Citlivost gyroskopu", "Czułość żyroskopu"), desc = "", option = "PortGyroPct", minValue = 10, maxValue = 300, x = 140, y = 365, action = "" },
+		Cheats = { type = MenuItemTypes.Checkbox, text = L("Enable cheats", "Разрешить читы",
+			"Cheats erlauben", "Activer les codes de triche", "Abilita i trucchi", "Activar trucos", "Povolit cheaty", "Włącz kody"), desc = "", option = "PortCheats", valueOn = true, valueOff = false, x = -1, y = 425, action = "", align = MenuAlign.Left },
 	}
 }
 
@@ -613,44 +678,59 @@ PortWeaponOptions = {
 	items = {
 		Tap = {
 			type = MenuItemTypes.TextButtonEx, option = "PortWeaponTap",
-			text = L("Tap weapon button", "Касание кнопки оружия"),
+			text = L("Tap weapon button", "Касание кнопки оружия",
+				"Waffentaste antippen", "Toucher le bouton d’arme", "Tocco sul pulsante arma", "Tocar el botón de arma", "Klepnutí na tlačítko zbraně", "Dotknięcie przycisku broni"),
 			desc = L("Last weapon cycles forward until you have used a second weapon",
-				"Если вы ещё не сменили оружие, будет выбрано следующее"),
-			values = { 0, 1, 2 }, visible = { L("Off", "Нет"), L("Last weapon", "Последнее оружие"), L("Next weapon", "Следующее оружие") },
+				"Если вы ещё не сменили оружие, будет выбрано следующее",
+				"Letzte Waffe wählt die nächste, bis du eine zweite benutzt hast.", "Arme précédente sélectionne l’arme suivante tant que vous n’en avez utilisé qu’une.", "Ultima arma passa alla successiva finché non usi una seconda arma.", "Última arma pasa a la siguiente hasta que uses una segunda arma.", "Volba Poslední zbraň přepíná vpřed, dokud nepoužijete druhou zbraň.", "Ostatnia broń przełącza na następną, dopóki nie użyjesz drugiej broni."),
+			values = { 0, 1, 2 }, visible = { L("Off", "Нет",
+				"Aus", "Désactivé", "No", "No", "Vypnuto", "Wył."), L("Last weapon", "Последнее оружие",
+				"Letzte Waffe", "Dernière arme utilisée", "Ultima arma", "Última arma", "Poslední zbraň", "Ostatnia broń"), L("Next weapon", "Следующее оружие",
+				"Nächste Waffe", "Arme suivante", "Arma successiva", "Arma siguiente", "Další zbraň", "Następna broń") },
 			x = -1, y = 145, align = MenuAlign.Left, action = "",
 		},
 		Wheel = {
 			type = MenuItemTypes.Checkbox, option = "PortWeaponWheel", valueOn = true, valueOff = false,
-			text = L("Hold for weapon wheel", "Удержание для колеса оружия"),
+			text = L("Hold for weapon wheel", "Удержание для колеса оружия",
+				"Halten für Waffenrad", "Maintenir pour la roue d’armes", "Tieni premuto per la ruota delle armi", "Mantener para abrir la rueda de armas", "Podržením otevřít kruh zbraní", "Przytrzymaj, aby otworzyć koło broni"),
 			desc = L("Hold the weapon button, slide to a slot and lift. Release in the centre to cancel.",
-				"Удерживайте кнопку оружия, сдвиньте палец к слоту и отпустите. Для отмены отпустите в центре."),
+				"Удерживайте кнопку оружия, сдвиньте палец к слоту и отпустите. Для отмены отпустите в центре.",
+				"Waffentaste halten, zu einer Waffe wischen und loslassen. Zum Abbrechen in der Mitte loslassen.", "Maintenez le bouton d’arme, glissez vers un emplacement et relâchez. Relâchez au centre pour annuler.", "Tieni premuto il pulsante arma, scorri verso uno slot e rilascia. Rilascia al centro per annullare.", "Mantén pulsado el botón de arma, desliza a una ranura y suelta. Suelta en el centro para cancelar.", "Podržte tlačítko zbraně, přejeďte na políčko a pusťte. Puštěním uprostřed volbu zrušíte.", "Przytrzymaj przycisk broni, przesuń palec na pole i puść. Puść na środku, aby anulować."),
 			x = -1, y = 215, align = MenuAlign.Left, action = "",
 		},
 		Swipe = {
 			type = MenuItemTypes.Checkbox, option = "PortWeaponSwipe", valueOn = true, valueOff = false,
-			text = L("Swipe to switch", "Смена оружия жестом"),
+			text = L("Swipe to switch", "Смена оружия жестом",
+				"Wischen zum Wechseln", "Changer d’arme par glissement", "Scorri per cambiare arma", "Deslizar para cambiar de arma", "Přepínání přejetím", "Zmieniaj broń gestem"),
 			desc = L("Swipe left for the previous weapon or right for the next on the weapon button or ammo display",
-				"Проведите влево или вправо по кнопке оружия или счётчику патронов для смены оружия"),
+				"Проведите влево или вправо по кнопке оружия или счётчику патронов для смены оружия",
+				"Auf Waffentaste oder Munitionsanzeige nach links zur vorigen, nach rechts zur nächsten Waffe wischen.", "Sur le bouton d’arme ou les munitions, glissez à gauche pour l’arme précédente ou à droite pour la suivante.", "Scorri sul pulsante arma o sulle munizioni: a sinistra per l’arma precedente, a destra per la successiva.", "Desliza sobre el botón de arma o la munición: izquierda para la anterior, derecha para la siguiente.", "Přejeďte přes tlačítko zbraně nebo ukazatel munice doleva pro předchozí zbraň, doprava pro další.", "Przesuń palcem po przycisku broni lub liczniku amunicji w lewo, by wybrać poprzednią broń, lub w prawo, by wybrać następną."),
 			x = -1, y = 285, align = MenuAlign.Left, action = "",
 		},
 		Buttons = {
 			type = MenuItemTypes.Checkbox, option = "PortWeaponButtons", valueOn = true, valueOff = false,
-			text = L("Previous / next buttons", "Кнопки смены оружия"),
-			desc = L("Show the cycle buttons placed in Arrange buttons", "Показывать стрелки, выбранные в расстановке кнопок"),
+			text = L("Previous / next buttons", "Кнопки смены оружия",
+				"Tasten für Waffenwechsel", "Boutons précédent / suivant", "Pulsanti precedente / successiva", "Botones anterior / siguiente", "Tlačítka předchozí / další", "Przyciski poprzednia / następna"),
+			desc = L("Show the cycle buttons placed in Arrange buttons", "Показывать стрелки, выбранные в расстановке кнопок",
+				"Zeigt die unter Tasten anordnen platzierten Wechseltasten.", "Affiche les boutons de sélection placés dans Placer les boutons.", "Mostra i pulsanti di cambio posizionati in Disponi i pulsanti.", "Muestra los botones de cambio colocados en Colocar botones.", "Zobrazí tlačítka pro přepínání umístěná v nabídce Rozmístit tlačítka.", "Pokazuje przyciski zmiany broni ustawione w opcji Rozmieść przyciski."),
 			x = -1, y = 355, align = MenuAlign.Left, action = "",
 		},
 	}
 }
 
 PortAdvancedOptions.items.WeaponControls = {
-	text = L("Weapon switching", "Смена оружия"),
-	desc = L("Choose what taps, holds and swipes do during play", "Выберите действия для касания, удержания и жестов"),
+	text = L("Weapon switching", "Смена оружия",
+		"Waffenwechsel", "Changement d’arme", "Cambio arma", "Cambio de arma", "Přepínání zbraní", "Zmiana broni"),
+	desc = L("Choose what taps, holds and swipes do during play", "Выберите действия для касания, удержания и жестов",
+		"Legt fest, was Antippen, Halten und Wischen im Spiel tun.", "Choisissez l’action des appuis courts, longs et des glissements en jeu.", "Scegli l’azione di tocchi, pressioni prolungate e scorrimenti in gioco.", "Elige qué hacen los toques, las pulsaciones largas y los deslizamientos.", "Zvolte akce pro klepnutí, podržení a přejetí během hry.", "Wybierz działanie dotknięć, przytrzymań i przesunięć w grze."),
 	x = -1, y = 485, action = saveOptions .. "PainMenu:ActivateScreen(PortWeaponOptions)",
 }
 
 PortOptions.items.Advanced = {
-	text = L("More settings", "Дополнительные настройки"),
-	desc = L("HUD, field of view, gyro, cheats and weapon switching", "Интерфейс, угол обзора, гироскоп, читы и смена оружия"),
+	text = L("More settings", "Дополнительные настройки",
+		"Weitere Einstellungen", "Autres réglages", "Altre impostazioni", "Más ajustes", "Další nastavení", "Więcej ustawień"),
+	desc = L("HUD, field of view, gyro, cheats and weapon switching", "Интерфейс, угол обзора, гироскоп, читы и смена оружия",
+		"HUD, Sichtfeld, Gyroskop, Cheats und Waffenwechsel", "HUD, champ de vision, gyroscope, triche et changement d’arme", "HUD, campo visivo, giroscopio, trucchi e cambio arma", "HUD, campo de visión, giroscopio, trucos y cambio de arma", "HUD, zorné pole, gyroskop, cheaty a přepínání zbraní", "HUD, pole widzenia, żyroskop, kody i zmiana broni"),
 	x = -1, y = 655, action = saveOptions .. "PainMenu:ActivateScreen(PortAdvancedOptions)",
 }
 
@@ -658,15 +738,18 @@ PortOptions.items.Advanced = {
 local order = { "ConfigureControls", "ConfigureHUD", "SoundOptions", "VideoOptions", "PortOptions", "Credits" }
 OptionsMenu.items.PortOptions = {
 	text = "Android",
-	desc = L("Port settings: picture, frame rate, touch controls", "Настройки порта: изображение, частота кадров, сенсорное управление"),
+	desc = L("Port settings: picture, frame rate, touch controls", "Настройки порта: изображение, частота кадров, сенсорное управление",
+		"Port-Einstellungen: Bild, Bildrate, Touch-Steuerung", "Réglages du port : image, cadence, commandes tactiles", "Impostazioni del port: grafica, FPS, comandi touch", "Ajustes del port: imagen, FPS, controles táctiles", "Nastavení portu: obraz, snímková frekvence a dotykové ovládání", "Ustawienia portu: obraz, liczba klatek, sterowanie dotykowe"),
 	x = -1,
 	y = 0,
 			action = "PortMenu:Sync(); PainMenu:ActivateScreen(PortOptions)",
 }
 if CreditsMenu then
 	OptionsMenu.items.Credits = {
-		text = L("Credits", "Разработчики"),
-		desc = L("Credits and developers", "Авторы и разработчики игры"),
+		text = L("Credits", "Разработчики",
+			"Mitwirkende", "Crédits", "Riconoscimenti", "Créditos", "Autoři", "Twórcy"),
+		desc = L("Credits and developers", "Авторы и разработчики игры",
+			"Mitwirkende und Entwickler", "Crédits et équipe de développement", "Riconoscimenti e sviluppatori", "Créditos y desarrolladores", "Autoři a vývojáři", "Autorzy i deweloperzy"),
 		x = -1, y = 0, action = "PainMenu:ActivateScreen(CreditsMenu)",
 	}
 end
@@ -681,4 +764,10 @@ end
 
 PortMenu.displayHz = value("displayHz", 60)
 PortMenu:Sync()
+-- The Java overlay follows the language that actually loaded, including fallback.
+-- This order matches GameLanguage.java, including the legacy preference IDs.
+local languageIds = { english = 1, russian = 2, czech = 3, french = 4,
+    german = 5, italian = 6, polish = 7, spanish = 8 }
+PortMenu:Send("set/uiLanguage=" .. (languageIds[language] or 1))
+PortMenu:Send("apply")
 

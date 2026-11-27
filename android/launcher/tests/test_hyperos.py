@@ -216,15 +216,17 @@ public class HyperOsCheck {
             && HyperOs.vendor("Xiaomi", os) == HyperOs.XIAOMI : "no tip elsewhere";
         String[] names = {null, "Game Turbo", "Gaming Hub", "Game Assistant", "Ultra Game Mode", "Game Manager"};
         for (int vendor = HyperOs.XIAOMI; vendor <= HyperOs.HONOR; ++vendor)
-            for (int column = 0; column < 5; ++column) {
+            for (int column = 0; column <= 8; ++column) {
                 String advice = HyperOs.advice(vendor, column);
                 assert !advice.isEmpty() && advice.endsWith(".") : "advice " + vendor + "/" + column;
                 for (int other = HyperOs.XIAOMI; other <= HyperOs.HONOR; ++other) {
-                    boolean named = advice.contains(names[other]) || other == HyperOs.OPLUS && (advice.contains("Мастер игр")
-                        || advice.contains("Spielassistent") || advice.contains("Asystent"));
+                    String toolName = other == HyperOs.OPLUS ? HyperOs.tool(other, column) : names[other];
+                    boolean named = advice.contains(toolName) || other == HyperOs.OPLUS &&
+                        (advice.contains("Asystenta gier") || advice.contains("Herního asistenta"));
                     assert named == (other == vendor) : "only the device's own tool is named: " + vendor + "/" + column + "/" + other;
                 }
-                assert column != 4 || advice.equals(HyperOs.advice(vendor, 0)) : "an unknown language reads English";
+                assert (column == 0 || column == 8) == advice.equals(HyperOs.advice(vendor, 0))
+                    : "all eight language columns are supported; an unknown language reads English";
             }
         assert "Мастер игр".equals(HyperOs.tool(HyperOs.OPLUS, 1)) && "Gaming Hub".equals(HyperOs.tool(HyperOs.SAMSUNG, 2))
             && HyperOs.tool(HyperOs.VIVO, 0) == null && HyperOs.tool(HyperOs.HONOR, 0) == null : "a button only with a known way in";

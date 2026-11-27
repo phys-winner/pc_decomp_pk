@@ -46,6 +46,7 @@ final class WorkProgress {
             : "uk".equals(code) ? new String[] {"файли", "текстури", "минуло", "залишилося"}
             : "de".equals(code) ? new String[] {"Dateien", "Texturen", "vergangen", "verbleibend"}
             : "pl".equals(code) ? new String[] {"pliki", "tekstury", "upłynęło", "pozostało"}
+            : "cs".equals(code) ? new String[] {"soubory", "textury", "uplynulo", "zbývá"}
             : "fr".equals(code) ? new String[] {"fichiers", "textures", "écoulé", "restant"}
             : "es".equals(code) ? new String[] {"archivos", "texturas", "transcurrido", "restante"}
             : "it".equals(code) ? new String[] {"file", "texture", "trascorso", "rimanente"}

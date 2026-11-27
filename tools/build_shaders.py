@@ -554,10 +554,15 @@ def main():
         entry = {"name": name, "gles": gles_source(body)}
         builtins[name.replace(".", "_")] = entry
         jobs.append((name.split(".")[1], vulkan_source(body, lists), spv_dir / name, entry, "spv"))
-    for name in ("present.vert", "present.frag"):
-        entry = {"name": name, "gles": None}
-        builtins[name.replace(".", "_")] = entry
-        jobs.append((name.split(".")[1], (SHADERS / name).read_text(encoding="utf-8"), spv_dir / name, entry, "spv"))
+    present_vert = {"name": "present.vert", "gles": None}
+    builtins["present_vert"] = present_vert
+    jobs.append(("vert", (SHADERS / "present.vert").read_text(encoding="utf-8"), spv_dir / "present.vert", present_vert, "spv"))
+    present_body = (SHADERS / "present.frag").read_text(encoding="utf-8")
+    for key, defines in (("present_frag", ""), ("present_gamma", "#define PKR_GAMMA 1\n")):
+        entry = {"name": key, "gles": "#version 300 es\nprecision highp float;\n" + defines + present_body if defines else None}
+        builtins[key] = entry
+        jobs.append(("frag", "#version 450\n#define PKR_VULKAN 1\n" + defines + present_body,
+                     spv_dir / f"{key}.frag", entry, "spv"))
     for key, (stage, text) in fsr_sources().items():
         entry = {"name": key, "gles": None}
         builtins[key] = entry
@@ -665,7 +670,7 @@ def main():
     # The builtins' SPIR-V follows the game shaders' words; their GLSL ES joins the text.
     builtin_recs = []
     for key in ("ff_vert", "ff_frag", "present_vert", "present_frag", "fsr_vs", "fsr_easu", "fsr_rcas",
-                "hit_vert", "hit_reduce", "hit_blend"):
+                "hit_vert", "hit_reduce", "hit_blend", "present_gamma"):
         b = builtins[key]
         at, n = add_words(b["spv"])
         builtin_recs.append(struct.pack(BUILTIN_RECORD, add_text(b["name"]), add_text(b["gles"]), at, n))

@@ -38,6 +38,9 @@ typedef struct pkr_translation {
 
 /* 1 on success; on failure 0 with a reason in `error`. */
 int pkr_translate(int pixel, const uint8_t *code, uint32_t size, pkr_translation *out, char *error, size_t error_cap);
+/* For PS1 draws: two bits per stage, 0 default, 1 2D, 2 cube, 3 volume. */
+int pkr_translate_sampler_variant(const uint8_t *code, uint32_t size, uint32_t targets,
+                                  pkr_translation *out, char *error, size_t error_cap);
 void pkr_translation_free(pkr_translation *t);
 
 #ifdef __cplusplus

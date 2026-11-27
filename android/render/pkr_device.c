@@ -279,9 +279,20 @@ static void slot_set_mode(void)
     RET(ok ? 1 : 0, 4);
 }
 
-/* 4: SetGamma(brightness, gamma, contrast). The Direct3D 9 path ignores gamma
- * ramps too (SetGammaRamp and SetDeviceGammaRamp are no-ops). */
-static void slot_set_gamma(void) { COUNT(4); RET(1, 3); }
+/* 4: SetGamma(contrast, gamma, brightness). */
+static void slot_set_gamma(void)
+{
+    COUNT(4);
+    pkr_device *d = dev_of(THIS);
+    uint16_t ramp[PKR_GAMMA_ENTRIES];
+    int identity = pkr_gamma_build(argf(0), argf(1), argf(2), ramp);
+    if (memcmp(ramp, d->gamma_ramp, sizeof ramp) != 0) {
+        memcpy(d->gamma_ramp, ramp, sizeof ramp);
+        d->gamma_identity = identity;
+        ++d->gamma_generation;
+    }
+    RET(1, 3);
+}
 
 /* Viewport object fields the original reads after copying it (BeginFrame). */
 #define VP_CLEAR_FLAGS 0
@@ -1334,6 +1345,8 @@ static void native_create_device(void)
     pkr_device *d = (pkr_device *)calloc(1, sizeof *d);
     d->backend_kind = kind;
     d->be = be;
+    d->gamma_identity = pkr_gamma_build(0.5f, 1.0f, 0.5f, d->gamma_ramp);
+    d->gamma_generation = 1;
     census = pkr_env_int("PK_CENSUS", 0, 0, 1);
     if (!census) {
         char v[PROP_VALUE_MAX] = "";

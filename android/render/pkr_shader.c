@@ -76,10 +76,10 @@ pkr_shader *pkr_shader_create(pkr_device *d, int pixel, const uint8_t *bytecode,
     (void)d;
     const pkr_lib_shader *lib = pkr_lib_shader_for(pixel, bytecode, size);
     if (!lib) return NULL;
-    return pkr_shader_from_library(lib);
+    return pkr_shader_from_library(lib, bytecode);
 }
 
-pkr_shader *pkr_shader_from_library(const pkr_lib_shader *lib)
+pkr_shader *pkr_shader_from_library(const pkr_lib_shader *lib, const uint8_t *bytecode)
 {
     pkr_shader *s = (pkr_shader *)calloc(1, sizeof *s);
     s->lib = lib;
@@ -90,14 +90,43 @@ pkr_shader *pkr_shader_from_library(const pkr_lib_shader *lib)
     s->samplers = lib->samplers;
     s->sampler_types = lib->sampler_types;
     s->id = ++shader_ids;
+    if (bytecode && s->pixel && s->major == 1 && s->samplers) {
+        s->bytecode = malloc(lib->size);
+        memcpy(s->bytecode, bytecode, lib->size);
+    }
     return s;
+}
+
+pkr_shader *pkr_shader_for_textures(pkr_shader *s, const pkr_state *st)
+{
+    if (!s || !s->bytecode) return s;
+    uint32_t targets = 0;
+    for (uint32_t stage = 0, used = s->samplers; used && stage < PKR_STAGES; ++stage, used >>= 1) {
+        const pkr_texture *tex = st->textures[stage];
+        if ((used & 1u) && tex && (uint32_t)tex->kind != ((s->sampler_types >> (2 * stage)) & 3u))
+            targets |= ((uint32_t)tex->kind + 1) << (2 * stage);
+    }
+    if (!targets) return s;
+    for (pkr_shader *v = s->next_variant; v; v = v->next_variant)
+        if (v->targets == targets) return v;
+    const pkr_lib_shader *lib = pkr_lib_sampler_variant(s->lib, s->bytecode, targets);
+    if (!lib) return s;
+    pkr_shader *v = pkr_shader_from_library(lib, NULL);
+    v->targets = targets;
+    v->next_variant = s->next_variant;
+    s->next_variant = v;
+    return v;
 }
 
 void pkr_shader_release(pkr_device *d, pkr_shader *s)
 {
-    if (!s) return;
-    if (d && d->be->shader_destroy) d->be->shader_destroy(d, s);
-    free(s);
+    while (s) {
+        pkr_shader *next = s->next_variant;
+        if (d && d->be->shader_destroy) d->be->shader_destroy(d, s);
+        free(s->bytecode);
+        free(s);
+        s = next;
+    }
 }
 
 const char *pkr_shader_text(const pkr_shader *s) { return s->lib->text; }
