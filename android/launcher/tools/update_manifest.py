@@ -104,13 +104,13 @@ def apk_facts(path, tools):
     signer = tool(tools, "apksigner")
     if signer:
         verified = run(signer, "verify", "--print-certs", path)
-        digest = re.search(r"^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$", verified.stdout, re.M)
+        digest = re.search(r"^(?:Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest: ([0-9a-f]{64})$", verified.stdout, re.M)
         if verified.returncode == 0 and digest:
             facts["signer"] = digest.group(1)
         else:
-            print(f"warning: apksigner did not verify {path}: {(verified.stderr or verified.stdout).strip()[-300:]}", file=sys.stderr)
+            raise ValueError(f"apksigner could not verify and identify {path}: {(verified.stderr or verified.stdout).strip()[-500:]}")
     else:
-        print("warning: no apksigner in " + str(tools) + "; signer left out", file=sys.stderr)
+        raise ValueError("no apksigner in " + str(tools))
     return facts
 
 
@@ -197,7 +197,7 @@ def main():
             digest = (asset.get("digest") or "").removeprefix("sha256:") or None
             key = f"{asset['id']}:{digest or asset['size']}"
             facts = state.get(key)
-            if facts is None:
+            if facts is None or not facts.get("signer"):
                 tag = release["tag_name"]
                 if tag in local:
                     path = local[tag]
