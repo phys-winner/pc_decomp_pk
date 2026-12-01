@@ -33,8 +33,25 @@ local languages = {
 }
 local loadConfig = Cfg.Load
 local gameLanguage
+if upgradeResetColor and Cfg.Save then
+    local saveConfig = Cfg.Save
+    function Cfg:Save()
+        -- Once the player saves a new color, later loads must keep it.
+        if self.Gamma ~= 1 or self.Brightness ~= 0.5 or self.Contrast ~= 0.5 then
+            upgradeResetColor = false
+        end
+        return saveConfig(self)
+    end
+end
 function Cfg:Load()
     loadConfig(self)
+    -- Mounted games have no loose config.ini. GameActivity sets this for that process only.
+    -- Languages.lua and Game:Init both call Load, so the reset stays up for the whole process.
+    if upgradeResetColor then
+        self.Gamma = 1
+        self.Brightness = 0.5
+        self.Contrast = 0.5
+    end
     if not gameLanguage then
         local selected = languages[launcherLanguage]
         -- FS sees the active loose overrides and registered PAKs.

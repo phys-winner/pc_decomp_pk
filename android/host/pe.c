@@ -240,8 +240,20 @@ static uint32_t thunk_for(const char *dll, const char *name, uint32_t ordinal, i
         return 0;
     }
     if (thunk_map_count == thunk_map_cap) {
-        thunk_map_cap = thunk_map_cap ? thunk_map_cap * 2 : 256;
-        thunk_map = (thunk_entry *)realloc(thunk_map, (size_t)thunk_map_cap * sizeof *thunk_map);
+        if (thunk_map_cap > (1 << 19)) {
+            void_log("[void] thunk map at %d entries; %s is not cached", thunk_map_cap, key);
+            return va;
+        }
+        int next = thunk_map_cap ? thunk_map_cap * 2 : 256;
+        /* realloc failure returns NULL and leaves the old block allocated.
+         * Assigning that NULL dropped the map and the next line crashed. */
+        thunk_entry *grown = (thunk_entry *)realloc(thunk_map, (size_t)next * sizeof *thunk_map);
+        if (!grown) {
+            void_log("[void] thunk map realloc failed; %s is not cached", key);
+            return va;
+        }
+        thunk_map = grown;
+        thunk_map_cap = next;
     }
     snprintf(thunk_map[thunk_map_count].key, sizeof thunk_map[0].key, "%s", key);
     thunk_map[thunk_map_count++].va = va;
@@ -364,7 +376,7 @@ static int map_image(void_module *m, const char *path, uint32_t expected_base, u
         *(uint16_t *)(file + lfanew + 0x18) != 0x10B)) {
         free(file);
         file = void_android_asset_read(path, &file_size);
-        lfanew = file_size > 0x40 ? *(uint32_t *)(file + 0x3C) : 0;
+        lfanew = file && file_size > 0x40 ? *(uint32_t *)(file + 0x3C) : 0;
     }
     if (!file) { void_log("[void] cannot read image %s: %s", path, strerror(errno)); return 0; }
     if (file_size < 0x40 || file[0] != 'M' || file[1] != 'Z' || (uint64_t)lfanew + 0xF8 > file_size ||
@@ -407,12 +419,14 @@ static int map_image(void_module *m, const char *path, uint32_t expected_base, u
         if ((uint64_t)va + virtual_size > image_size) {
             void_log("[ut3] %s: section %u virtual span out of bounds", path, i);
             free(file);
+            void_vm_free(image_base, 0, 0x8000u); /* MEM_RELEASE: claim already succeeded */
             return 0;
         }
         if (raw && copy) {
             if ((uint64_t)raw + copy > file_size || (uint64_t)va + copy > image_size) {
                 void_log("[void] %s: section %u out of bounds", path, i);
                 free(file);
+                void_vm_free(image_base, 0, 0x8000u);
                 return 0;
             }
             memcpy(GPTR(image_base + va), file + raw, copy);

@@ -89,7 +89,7 @@ if PortMenu.fixes.gameplay and Game and type(Game.ResetSilverCardsVars) == "func
 end
 PortMenu.baseHudSize = Cfg.PortHudSizeBase or PortMenu.baseHudSize or Cfg.HUDSize
 Cfg.PortHudSizeBase = PortMenu.baseHudSize
-Cfg.HUDSize = PortMenu.baseHudSize * Cfg.PortHudScale / 100
+Cfg.HUDSize = PortMenu.baseHudSize * Cfg.PortHudScale / 100 * Cfg.PortUIPercent / 100
 
 local keys = {
 	{ "renderScale", "PortRenderScale" }, { "uiPercent", "PortUIPercent" },
@@ -111,7 +111,7 @@ function PortMenu:Apply()
 		if v == true then v = 1 elseif v == false or v == nil then v = 0 end
 		self:Send("set/" .. keys[i][1] .. "=" .. string.format("%d", v))
 	end
-	Cfg.HUDSize = self.baseHudSize * Cfg.PortHudScale / 100
+	Cfg.HUDSize = self.baseHudSize * Cfg.PortHudScale / 100 * Cfg.PortUIPercent / 100
 	self:Send("apply")
 end
 
@@ -219,6 +219,81 @@ if advanced and advanced.items and not advanced.items.PortDamageBlur then
 	}
 end
 
+--------------------------------------------------------------- neutral color
+-- Version 2 can leave a very bright inherited ramp. Nothing at startup can
+-- tell a chosen picture from that ramp, so only these actions change it.
+-- The three video sliders are rebuilt from Cfg the next time that screen opens.
+local function colorNumber(n)
+	return type(n) == "number" and n == n and n > -1000 and n < 1000
+end
+
+function PortMenu:HasColorBackup()
+	return Cfg.PortColorPrev == 1 and colorNumber(Cfg.PortColorPrevContrast)
+		and colorNumber(Cfg.PortColorPrevGamma) and colorNumber(Cfg.PortColorPrevBrightness)
+end
+
+function PortMenu:SyncColorSliders()
+	local general = VideoOptions and VideoOptions.items and VideoOptions.items.GeneralTab
+	local items = general and general.items
+	if items then
+		if items.Contrast then items.Contrast.currValue = Cfg.Contrast end
+		if items.Gamma then items.Gamma.currValue = Cfg.Gamma end
+		if items.Brightness then items.Brightness.currValue = Cfg.Brightness end
+	end
+	-- No PMENU setter exists for a slider. Rebuilding the open video screen is
+	-- the only way the knobs follow Cfg before the player leaves it.
+	if self.colorRefreshing or not PainMenu or PainMenu.currScreen ~= VideoOptions then return end
+	if type(PainMenu.ActivateScreen) ~= "function" then return end
+	self.colorRefreshing = true
+	PainMenu:ActivateScreen(VideoOptions)
+	self.colorRefreshing = false
+end
+
+function PortMenu:ShowColorRestore(show)
+	local item = PortOptions and PortOptions.items and PortOptions.items.RestoreColor
+	if item then item.visible = show and true or false end
+	if PMENU and type(PMENU.SetItemVisibility) == "function" then
+		PMENU.SetItemVisibility("RestoreColor", show and true or false)
+	end
+end
+
+function PortMenu:ApplyColor(contrast, gamma, brightness)
+	Cfg.Contrast = contrast
+	Cfg.Gamma = gamma
+	Cfg.Brightness = brightness
+	if R3D and type(R3D.SetContrastGammaAndBrightness) == "function" then
+		R3D.SetContrastGammaAndBrightness(contrast, gamma, brightness)
+	end
+	self:SyncColorSliders()
+	if type(Cfg.Save) == "function" then Cfg:Save() end
+end
+
+function PortMenu:ResetColor()
+	local contrast, gamma, brightness = Cfg.Contrast, Cfg.Gamma, Cfg.Brightness
+	if colorNumber(contrast) and colorNumber(gamma) and colorNumber(brightness)
+		and not (contrast == 0.5 and gamma == 1 and brightness == 0.5) then
+		Cfg.PortColorPrevContrast = contrast
+		Cfg.PortColorPrevGamma = gamma
+		Cfg.PortColorPrevBrightness = brightness
+		Cfg.PortColorPrev = 1
+	end
+	self:ApplyColor(0.5, 1, 0.5)
+	self:ShowColorRestore(self:HasColorBackup())
+end
+
+function PortMenu:RestoreColor()
+	if not self:HasColorBackup() then return end
+	local contrast = Cfg.PortColorPrevContrast
+	local gamma = Cfg.PortColorPrevGamma
+	local brightness = Cfg.PortColorPrevBrightness
+	Cfg.PortColorPrevContrast = nil
+	Cfg.PortColorPrevGamma = nil
+	Cfg.PortColorPrevBrightness = nil
+	Cfg.PortColorPrev = nil
+	self:ApplyColor(contrast, gamma, brightness)
+	self:ShowColorRestore(false)
+end
+
 ------------------------------------------------------------- widescreen HUD
 -- The HUD is laid out on a 1024x768 grid and stretched to the screen, so on a
 -- 20:9 phone every icon and digit is 1.7 times too wide. The HUD's drawing
@@ -234,14 +309,16 @@ local fit = PortMenu.HudFit
 local function hud_zone(x, mw)
 	if fit.off then return nil end
 	local w, h = R3D.ScreenSize()
+	if type(w) ~= "number" or type(h) ~= "number" or not (w > 0) or not (h > 0) then return nil end
 	local u, s = w / 1024, h / 768
 	if s >= u * 0.98 then return nil end
 	local vw = mw / u
-	if vw <= 0 or vw >= 900 then return nil end
+	if vw <= 0 or vw >= 1024 then return nil end
+	if fit.zone then return fit.zone, w, u, s, h end
 	local c = x / u + vw / 2
-	if c < 256 then return 1, w, u, s end
-	if c > 768 then return 3, w, u, s end
-	return 2, w, u, s
+	if c < 256 then return 1, w, u, s, h end
+	if c > 768 then return 3, w, u, s, h end
+	return 2, w, u, s, h
 end
 
 local function zone_x(zone, x, w, u, s)
@@ -250,14 +327,25 @@ local function zone_x(zone, x, w, u, s)
 	return w / 2 + (x / u - 512) * s
 end
 
+-- These two untextured calls have raw-pixel heights or widths. Match their
+-- actual positions and dimensions so unrelated small icons still get fitted.
+function fit.raw_pixels(name, texture, x, y, mw, mh, w, h, u, s)
+	if name ~= "DrawQuadRGBA" or texture ~= nil or type(x) ~= "number" or
+		type(y) ~= "number" or type(mw) ~= "number" or type(mh) ~= "number" then return false end
+	local speedmeter = mh == 13 and math.abs(x - (w / 2 - 50)) < 0.01 and math.abs(y - (h - 17)) < 0.01
+	local separator = mh == 1 and math.abs(x - 300 * u) < 0.01 and
+		math.abs(y - (h / 2 - 5 * s)) < 0.01 and math.abs(mw - 440 * u) < 0.01
+	return speedmeter or separator
+end
+
 -- Lua 5.0 varargs keep the caller's argument count (arg.n): the engine tells
 -- the variants of a call apart by it.
 local function fitted(name, pivot)
 	return function(...)
-		local x, mw = arg[2], arg[4]
+		local x, y, mw, mh = arg[2], arg[3], arg[4], arg[5]
 		if type(x) == "number" and type(mw) == "number" then
-			local zone, w, u, s = hud_zone(x, mw)
-			if zone then
+			local zone, w, u, s, h = hud_zone(x, mw)
+			if zone and not fit.raw_pixels(name, arg[1], x, y, mw, mh, w, h, u, s) then
 				arg[2] = zone_x(zone, x, w, u, s)
 				arg[4] = mw / u * s
 				if pivot and type(arg[pivot]) == "number" then arg[pivot] = zone_x(zone, arg[pivot], w, u, s) end
@@ -289,6 +377,21 @@ function PortMenu:FitHud()
 	fit.env = setmetatable({ HUD = fit.HUD }, { __index = base, __newindex = base })
 	for _, name in { "DrawSingleStat", "DrawSingleStat2" } do
 		if type(Hud[name]) == "function" then Hud[name] = unfitted(Hud[name]) end
+	end
+	-- Keep every digit of a scaled counter on its panel's anchor.
+	if type(Hud.DrawDigitsText) == "function" then
+		local digits = Hud.DrawDigitsText
+		pcall(setfenv, digits, fit.env)
+		function Hud:DrawDigitsText(x, y, text, scale, warning)
+			local previous = fit.zone
+			local w, h = R3D.ScreenSize()
+			if w > 0 and h > 0 then
+				fit.zone = y < h / 2 and 2 or (x < w / 2 and 1 or 3)
+			end
+			local ok, err = pcall(digits, self, x, y, text, scale, warning)
+			fit.zone = previous
+			if not ok then error(err) end
+		end
 	end
 	for _, f in pairs(Hud) do
 		-- Engine functions stored in Hud have no environment to change.
@@ -339,40 +442,110 @@ end
 ----------------------------------------------------------- Options > Android
 function PortMenu:BuildRates(displayHz)
 	local vals, names, fps = {}, {}, {}
-	local function add(v, n, label)
+	local screen = L("Screen", "Экран",
+		"Bildschirm", "Écran", "Schermo", "Pantalla", "Obrazovka", "Ekran")
+	local fpsWord = L("fps", "кадр/с",
+		"FPS", "i/s", "FPS", "FPS", "FPS", "kl./s")
+	local function usable(n)
+		return type(n) == "number" and n == n and n > -1e9 and n < 1e9
+	end
+	-- A missing or unusable refresh keeps the fixed list. Fractions need a real panel.
+	local hz = 0
+	if usable(displayHz) and displayHz > 0 and displayHz <= 1000 then hz = displayHz end
+	local function listed(v)
+		for i = 1, table.getn(vals) do if vals[i] == v then return true end end
+	end
+	-- mode "fraction": this row wins over a later fixed rate with the same number,
+	-- and a stored fixed cap moves onto the sentinel. "fixed" loses only to those
+	-- sentinels. Follow is a different choice from the same number of frames, so
+	-- it never replaces a stored 60/90/120.
+	local function add(v, n, label, mode)
+		if not usable(n) then return end
 		for i = 1, table.getn(vals) do
-			if math.abs(fps[i] - n) < 0.1 then
-				if Cfg.PortFpsCap == v then Cfg.PortFpsCap = vals[i] end
+			local same = math.abs(fps[i] - n) < 0.1
+			local fractional = vals[i] == -2 or vals[i] == -3
+			if same and (mode == "fraction" or (mode == "fixed" and fractional)) then
+				if usable(Cfg.PortFpsCap) and Cfg.PortFpsCap == v then Cfg.PortFpsCap = vals[i] end
 				return
 			end
 		end
 		table.insert(vals, v); table.insert(names, label); table.insert(fps, n)
 	end
-	if displayHz > 0 then
-		add(-2, displayHz / 2, string.format("%s / 2 (%.1f)", L("Screen", "Экран",
-			"Bildschirm", "Écran", "Schermo", "Pantalla", "Obrazovka", "Ekran"), displayHz / 2))
-		add(-3, displayHz / 3, string.format("%s / 3 (%.1f)", L("Screen", "Экран",
-			"Bildschirm", "Écran", "Schermo", "Pantalla", "Obrazovka", "Ekran"), displayHz / 3))
+	if hz > 0 then
+		add(-2, hz / 2, string.format("%s / 2 (%.1f)", screen, hz / 2), "fraction")
+		add(-3, hz / 3, string.format("%s / 3 (%.1f)", screen, hz / 3), "fraction")
 	end
-	add(0, displayHz, L("Follow screen", "По экрану",
-		"Wie Bildschirm", "Selon l’écran", "Come lo schermo", "Según pantalla", "Podle obrazovky", "Według ekranu"))
+	add(0, hz > 0 and hz or 0, L("Follow screen", "По экрану",
+		"Wie Bildschirm", "Selon l’écran", "Come lo schermo", "Según pantalla", "Podle obrazovky", "Według ekranu"), "follow")
 	local fixed = { 30, 45, 60, 90, 120 }
-	for i = 1, table.getn(fixed) do add(fixed[i], fixed[i], string.format("%d %s", fixed[i], L("fps", "кадр/с",
-		"FPS", "i/s", "FPS", "FPS", "FPS", "kl./s"))) end
+	for i = 1, table.getn(fixed) do add(fixed[i], fixed[i], string.format("%d %s", fixed[i], fpsWord), "fixed") end
 	add(1000, 1000000, L("Off", "Нет",
-		"Aus", "Désactivé", "No", "No", "Vypnuto", "Wył."))
-	local found = false
-	for i = 1, table.getn(vals) do if vals[i] == Cfg.PortFpsCap then found = true end end
-	if not found then add(Cfg.PortFpsCap, Cfg.PortFpsCap, string.format("%.1f %s", Cfg.PortFpsCap, L("fps", "кадр/с",
-		"FPS", "i/s", "FPS", "FPS", "FPS", "kl./s"))) end
+		"Aus", "Désactivé", "No", "No", "Vypnuto", "Wył."), "off")
+	local cap = Cfg.PortFpsCap
+	-- An unusable stored cap used to reach string.format and abort Sync, which left
+	-- the row at its placeholder (Follow only) and hid 1/2 and 1/3.
+	if usable(cap) and cap >= 1 and cap <= 1000 and not listed(cap) then
+		-- "fixed" drops this row when it is the same number as 1/2 or 1/3, and
+		-- moves the stored cap onto that sentinel. 72 on a 144 Hz panel is not
+		-- one of the preset buttons, but it is still Screen / 2.
+		add(cap, cap, string.format("%.1f %s", cap, fpsWord), "fixed")
+	elseif (cap == -2 or cap == -3) and not listed(cap) then
+		local divisor = cap == -2 and 2 or 3
+		local basis = hz > 0 and hz or 60
+		add(cap, basis / divisor, string.format("%s / %d (%.1f)", screen, divisor, basis / divisor), "keep")
+	end
 	return vals, names
 end
 
 function PortMenu:Sync(touchVisible, displayHz)
 	if touchVisible ~= nil then Cfg.PortTouchVisible = touchVisible == true or touchVisible == 1 end
-	if displayHz and displayHz > 0 then self.displayHz = displayHz end
+	if type(displayHz) == "number" and displayHz > 0 then self.displayHz = displayHz end
 	if PortOptions and PortOptions.items and PortOptions.items.FpsCap then
-		PortOptions.items.FpsCap.values, PortOptions.items.FpsCap.visible = self:BuildRates(self.displayHz or 60)
+		local item = PortOptions.items.FpsCap
+		local open = PainMenu and PainMenu.currScreen == PortOptions
+		-- The player may have selected a value without leaving this page yet.
+		local selected = Cfg.PortFpsCap
+		if open and type(item.values) == "table" and type(item.currValue) == "number" then
+			selected = item.values[item.currValue] or selected
+		end
+		local hz = self.displayHz
+		local previousCap = Cfg.PortFpsCap
+		-- Lua 5.0 counts 0 as true, so `hz or 60` used to pass a stored 0 through
+		-- and BuildRates then skipped both fractions.
+		if type(hz) ~= "number" or not (hz > 0) then hz = 0 end
+		item.values, item.visible = self:BuildRates(hz)
+		if open then
+			-- A refresh change can remove a duplicate fixed row or move every
+			-- following index. Keep the pending selection and update the live
+			-- native label without rebuilding unrelated controls on the page.
+			local index, half, third
+			for i = 1, table.getn(item.values) do
+				local v = item.values[i]
+				if v == selected then index = i end
+				if v == -2 then half = i elseif v == -3 then third = i end
+			end
+			if not index and type(selected) == "number" and hz > 0 then
+				if math.abs(selected - hz / 2) < 0.1 then index = half
+				elseif math.abs(selected - hz / 3) < 0.1 then index = third end
+			end
+			if not index then
+				for i = 1, table.getn(item.values) do
+					if item.values[i] == Cfg.PortFpsCap then index = i; break end
+				end
+			end
+			if index then
+				item.currValue = index
+				if PMENU and type(PMENU.ChangeTextButtonExValue) == "function" then
+					PMENU.ChangeTextButtonExValue("FpsCap", item.visible[index])
+				end
+			end
+		end
+		-- BuildRates may replace a fixed cap by an equal fractional mode. Keep
+		-- Java's saved choice and frame pacing in sync with the displayed mode.
+		if previousCap ~= Cfg.PortFpsCap and (Cfg.PortFpsCap == -2 or Cfg.PortFpsCap == -3) then
+			self:Send("set/fpsCap=" .. string.format("%d", Cfg.PortFpsCap))
+			self:Send("apply")
+		end
 	end
 end
 
@@ -395,7 +568,8 @@ PortOptions = {
 			x = 100,
 			y = 80,
 			width = 824,
-			height = 250,
+			-- Bottom stays above the touch frame at y = 345. Reset color is y = 300.
+			height = 262,
 		},
 
 		RenderScale =
@@ -472,6 +646,43 @@ PortOptions = {
 			y = 255,
 			action = "",
 			align = MenuAlign.Left,
+		},
+
+		ResetColor =
+		{
+			text = L("Reset color", "Сброс цвета",
+				"Farbe zurücksetzen", "Réinitialiser la couleur", "Reimposta colore", "Restablecer color", "Obnovit barvy", "Reset koloru"),
+			desc = L("Neutral picture: contrast 0.5, gamma 1, brightness 0.5",
+				"Нейтральная картинка: контраст 0.5, гамма 1, яркость 0.5",
+				"Neutrales Bild: Kontrast 0.5, Gamma 1, Helligkeit 0.5",
+				"Image neutre : contraste 0.5, gamma 1, luminosité 0.5",
+				"Immagine neutra: contrasto 0.5, gamma 1, luminosità 0.5",
+				"Imagen neutra: contraste 0.5, gamma 1, brillo 0.5",
+				"Neutrální obraz: kontrast 0.5, gama 1, jas 0.5",
+				"Neutralny obraz: kontrast 0.5, gamma 1, jasność 0.5"),
+			x = -1,
+			y = 300,
+			align = MenuAlign.Left,
+			action = "PortMenu:ResetColor()",
+		},
+
+		RestoreColor =
+		{
+			text = L("Restore color", "Вернуть цвет",
+				"Farbe zurückholen", "Rétablir la couleur", "Ripristina colore", "Restaurar color", "Vrátit barvy", "Przywróć kolor"),
+			desc = L("Puts back the contrast, gamma and brightness from before Reset color",
+				"Возвращает контраст, гамму и яркость, которые были до сброса цвета",
+				"Stellt Kontrast, Gamma und Helligkeit von vor dem Zurücksetzen wieder her",
+				"Rétablit le contraste, le gamma et la luminosité d'avant la réinitialisation",
+				"Ripristina contrasto, gamma e luminosità precedenti al ripristino",
+				"Restaura el contraste, la gamma y el brillo de antes de restablecer",
+				"Vrátí kontrast, gamu a jas z doby před obnovením",
+				"Przywraca kontrast, gammę i jasność sprzed resetu koloru"),
+			x = -1,
+			y = 300,
+			align = MenuAlign.Right,
+			visible = false,
+			action = "PortMenu:RestoreColor()",
 		},
 
 		TouchBorder =
@@ -638,6 +849,7 @@ PortOptions = {
 		},
 	}
 }
+if PortMenu:HasColorBackup() then PortOptions.items.RestoreColor.visible = true end
 
 PortAdvancedOptions = {
 	bgStartFrame = { 120, 243, 268 }, bgEndFrame = { 180, 267, 291 },

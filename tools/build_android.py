@@ -23,6 +23,15 @@ NDK = PINNED_NDK if PINNED_NDK.is_dir() else Path(os.environ.get("ANDROID_NDK_HO
 CLANG = NDK / "toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
 CLANGXX = CLANG.with_name("clang++.exe")
 
+# Pin the audited selection as well as each source. Updating it requires a new
+# profile/address audit; the build needs no proprietary profile at build time.
+SIZE_OPT_SELECTION_SHA256 = "fb194f72b5b69d074488a543c565e861e52f1974c7a930f6b2904cf43bf57cf6"
+SIZE_OPT_COMPILE_FLAGS = ["-ffunction-sections", "-fdata-sections"]
+SIZE_OPT_LINK_FLAGS = ["-Wl,--gc-sections", "-Wl,-z,nostart-stop-gc"]
+# NDK r27 -Oz outlines indirect calls from the menu caller-PC classifier.
+# Apply this invariant in both modes; it is inert at the default -O2.
+CALL_SITE_NO_OUTLINE = {"generated/painkiller/functions_0008.c"}
+
 HOST_SOURCES = [
     "main.c", "core.c", "memory.c", "guest_mem.c", "threads.c", "pe.c", "pe_resources.c",
     "files.c", "strings.c", "kernel32.c", "system.c", "system_parameters.c", "user32.c",
@@ -94,6 +103,29 @@ def sha(path):
         for chunk in iter(lambda: stream.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def load_size_opt_cold():
+    """Fail closed on missing/stale selection or generated input, before compiling."""
+    path = ROOT / "config/size-opt-cold.json"
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        selection = {key: manifest[key] for key in ("profile_sha256", "files")}
+        digest = hashlib.sha256(json.dumps(selection, sort_keys=True,
+                                          separators=(",", ":")).encode()).hexdigest()
+        if digest != SIZE_OPT_SELECTION_SHA256:
+            raise ValueError("selection differs from the pinned profile/source audit")
+        files = manifest["files"]
+        if (len(files) != 99 or sum(entry["functions"] for entry in files) != 9710 or
+                manifest["files_count"] != 99 or manifest["functions"] != 9710):
+            raise ValueError("expected 99 cold translation units and 9,710 functions")
+        for entry in files:
+            source = ROOT / entry["path"]
+            if sha(source) != entry["sha256"]:
+                raise ValueError("stale selected source: " + entry["path"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RuntimeError(f"PORT_SIZE_OPT=1 requires the pinned cold manifest {path}: {error}") from error
+    return manifest
 
 
 _dep_hashes = {}
@@ -186,6 +218,12 @@ def main():
     args = parser.parse_args()
     if args.pgo_gen and args.pgo_use:
         parser.error("--pgo-gen and --pgo-use exclude each other")
+    mode = os.environ.get("PORT_SIZE_OPT", "0")
+    if mode not in ("0", "1"):
+        parser.error("PORT_SIZE_OPT must be 0 or 1 (or unset)")
+    size_opt = mode == "1"
+    cold_manifest = load_size_opt_cold() if size_opt else None
+    cold_sources = {ROOT / entry["path"] for entry in cold_manifest["files"]} if size_opt else set()
     generated = ROOT / "generated"
     out_dir = "build/android-pgogen" if args.pgo_gen else "build/android-pgo" if args.pgo_use else "build/android"
     if args.line_tables:
@@ -204,6 +242,8 @@ def main():
         "-gline-tables-only" if args.line_tables else "-g0",
         "-DRECOMP_X87_WINDOW", "-Iandroid/runtime", "-Iandroid/host", "-I" + str(generated),
     ]
+    if size_opt:
+        common += SIZE_OPT_COMPILE_FLAGS
     if args.nan_trace:
         common.append("-DPK_NAN_TRACE")
     if args.probe:
@@ -233,6 +273,10 @@ def main():
         flags = common + ["-std=gnu11", "-Wno-unused-function", "-Wno-unused-variable", "-w",
                           "-DRECOMP_GUEST_PROVENANCE", "-DRECOMP_LOCAL_REGS", "-DRECOMP_PLAIN_MEMORY",
                           "-DRECOMP_X87_SCALAR"]
+        if source.relative_to(ROOT).as_posix() in CALL_SITE_NO_OUTLINE:
+            flags.append("-mno-outline")
+        if source in cold_sources:
+            flags = ["-Oz" if flag == "-O2" else flag for flag in flags]
         tasks.append((source, flags))
     for name in HOST_SOURCES:
         source = ROOT / "android/host" / name
@@ -323,11 +367,25 @@ def main():
             "-Wl,-z,max-page-size=16384", "-Wl,-z,defs", "-Wl,--build-id=sha1",
             "@" + str(response), "-o", str(out), *pgo_link,
             "-lm", "-ldl", "-llog", "-landroid", "-lEGL", "-lGLESv3", "-laaudio", "-lz"]
+    if size_opt:
+        link += SIZE_OPT_LINK_FLAGS
     if args.lto:
         link[3:3] = ["-flto=thin", "-Wl,--lto-O2", "-Wl,--thinlto-jobs=" + str(workers)]
     subprocess.run(link, cwd=ROOT, check=True)
     receipt = {"output": out.name, "sha256": sha(out), "sources": len(tasks), "cached": cached, "lto": args.lto,
-               "pgo": "gen" if args.pgo_gen else (sha(args.pgo_use.resolve()) if args.pgo_use else None)}
+               "pgo": "gen" if args.pgo_gen else (sha(args.pgo_use.resolve()) if args.pgo_use else None),
+               "size_opt": size_opt}
+    if size_opt:
+        receipt["size_opt_details"] = {
+            "compile_flags": SIZE_OPT_COMPILE_FLAGS, "link_flags": SIZE_OPT_LINK_FLAGS,
+            "cold_optimization": "-Oz",
+            "no_outline_sources": sorted(CALL_SITE_NO_OUTLINE), "no_outline_flags": ["-mno-outline"],
+            "other_optimization": "-O2",
+            "profile_sha256": cold_manifest["profile_sha256"],
+            "selection_sha256": SIZE_OPT_SELECTION_SHA256,
+            "manifest_sha256": sha(ROOT / "config/size-opt-cold.json"),
+            "cold_units": len(cold_sources), "cold_functions": cold_manifest["functions"],
+        }
     out.with_suffix(".json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(receipt))
 

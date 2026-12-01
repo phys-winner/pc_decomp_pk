@@ -476,20 +476,24 @@ int void_vm_readable(uint32_t address, uint32_t size) { return range_access(addr
 int void_vm_writable(uint32_t address, uint32_t size) { return range_access(address, size, 1); }
 
 /* Debugging (script "memfind"): every committed, readable guest address
- * holding the pattern, up to max hits. Patterns crossing a page into an
- * unreadable one are missed. */
+ * holding the pattern, up to max hits. A match may cross into following
+ * committed readable pages. The run stops at the first page that is not,
+ * and the index test is 64-bit so a multi-megabyte length cannot wrap
+ * `i + length` into that run. */
 int void_vm_find(const uint8_t *pattern, uint32_t length, uint32_t *hits, int max)
 {
     int found = 0;
-    if (!length) return 0;
+    if (!length || max <= 0) return 0;
     for (uint32_t page = 0; page < PAGES && found < max; ++page) {
         if (page_state[page] != ST_COMMIT || !(host_prot(page_protect[page]) & PROT_READ)) continue;
         uint32_t base = page << 12;
         const uint8_t *bytes = (const uint8_t *)GPTR(base);
-        uint32_t span = 4096;
-        if (page + 1 < PAGES && page_state[page + 1] == ST_COMMIT && (host_prot(page_protect[page + 1]) & PROT_READ))
-            span += length - 1;
-        for (uint32_t i = 0; i + length <= span && found < max; ++i)
+        uint64_t span = 4096u;
+        for (uint32_t p = page + 1; p < PAGES && span < 4096ull + length - 1u; ++p) {
+            if (page_state[p] != ST_COMMIT || !(host_prot(page_protect[p]) & PROT_READ)) break;
+            span += 4096u;
+        }
+        for (uint32_t i = 0; i < 4096u && (uint64_t)i + length <= span && found < max; ++i)
             if (bytes[i] == pattern[0] && !memcmp(bytes + i, pattern, length)) hits[found++] = base + i;
     }
     return found;

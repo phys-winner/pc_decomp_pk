@@ -67,9 +67,16 @@ enum { PK_GESTURE_CANCEL = 0, PK_GESTURE_TAP = 1, PK_GESTURE_DRAG = 2, PK_GESTUR
  * held for hold_ms is a hold, and the release is not a tap. */
 int pk_gesture(float moved_px, float slop_px, int held_ms, int hold_ms, int cancelled);
 
-/* 1 when a queued button-up must wait so a short tap is still down for two
- * presented frames (5-8 FPS menus poll once per frame). */
+/* Present-frame rule: 1 when a queued button-up must stay down for two
+ * presented frames. The keyboard pump still uses that bound. Menu clicks do
+ * not; they use pk_menu_edge_held and the logic-tick counter. */
 int pk_click_hold_up(int down_delivered, uint32_t down_frame, uint32_t now_frame);
+
+/* 1 when a menu edge stamped with `stamp` must wait for another
+ * DIInputSystem::Tick entry. Both values are pk_menu_logic_tick samples.
+ * Unsigned equality is the wait, so a wrap to the same value waits one more
+ * entry and every other distance delivers. */
+int pk_menu_edge_held(uint32_t stamp, uint32_t logic_now);
 
 /* Open retry after a lost audio route. The first failure waits 20 ms, then
  * the delay doubles up to 2000 ms. */

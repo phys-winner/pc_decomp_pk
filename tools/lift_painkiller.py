@@ -564,6 +564,7 @@ ENGINE_SCOPES = {
     "sub_10150480": "pk_lua_gc_mark",       # mark (lgc.c): roots, propagation, weak tables, finalizers
     "sub_10150230": "pk_lua_gc_checksizes", # checkSizes (lgc.c): string table and buffer shrink
     "sub_10150300": "pk_lua_gc_gctm",       # luaC_callGCTM (lgc.c): __gc of the collected userdata
+    "sub_1023FD80": "pk_convex_cook",       # qhull Qt index buffer; misses still call pk_hull_build
     "sub_1024B8C0": "pk_hull_build",        # qh_new_qhull (Havok's qhull: convex hulls of physics meshes at load)
 }
 
@@ -605,7 +606,257 @@ def wrap_engine_input(directory):
     wrap_engine_menu(directory)
     wrap_engine_scopes(directory)
     wrap_engine_hud_rotation(directory)
+    wrap_engine_boss_ring(directory)
+    wrap_engine_hud_fit(directory)
+    wrap_engine_color_cells(directory)
     wrap_engine_chapter_map_labels(directory)
+
+
+def wrap_engine_color_cells(directory):
+    """Square ColorPicker cells on screens wider than 4:3.
+
+    Render 0x100659A0, CalcSize 0x10065AD0, click 0x10065D20.
+    4:3 and taller keep the original sx multiplies and the magic index.
+    """
+    include = "void sub_100659A0(void) {"
+    highlight = (
+        "    PUSH32(esp, 0); /* 0x10065A4C: push 0 */\n"
+        "    RECOMP_CALL(sub_1008B830); /* 0x10065A4E: call 0x1008b830 */"
+    )
+    swatch = (
+        "    PUSH32(esp, 0); /* 0x10065AB8: push 0 */\n"
+        "    RECOMP_CALL(sub_1008B830); /* 0x10065ABA: call 0x1008b830 */"
+    )
+    width_store = (
+        "    MEM32(esi + 0xD8) = (uint32_t)(int32_t)fp_to_int(fp_pop());"
+        " /* 0x10065B21: fistp dword ptr [esi + 0xd8] */"
+    )
+    mouse_load = (
+        "    fp_push((double)(int32_t)MEM32(esp + 0x4));"
+        " /* 0x10065D61: fild dword ptr [esp + 4] */"
+    )
+    index_store = (
+        "    MEM32(esi + 0x134) = ecx;"
+        " /* 0x10065DA6: mov dword ptr [esi + 0x134], ecx */"
+    )
+    click_open = "void sub_10065D20(void) {\n    uint32_t _cf = 0;"
+
+    def fit_before(call, virtual_w):
+        return (
+            "    {\n"
+            "        float pk_x = MEMF(esp + 4), pk_w = MEMF(esp + 12);\n"
+            "        pk_color_fit_quad(&pk_x, &pk_w, (int32_t)MEM32(esi + 0x74),\n"
+            "            MEMF(esi + 0xE0), MEMF(esi + 0xE4), " + virtual_w + ");\n"
+            "        MEMF(esp + 4) = pk_x;\n"
+            "        MEMF(esp + 12) = pk_w;\n"
+            "    }\n"
+            "    " + call
+        )
+
+    patches = (
+        (include, '#include "pk_color_cells.h"\n\n' + include),
+        (highlight, "    PUSH32(esp, 0); /* 0x10065A4C: push 0 */\n" +
+            fit_before("RECOMP_CALL(sub_1008B830); /* 0x10065A4E: call 0x1008b830 */",
+                       "38.0f")),
+        (swatch, "    PUSH32(esp, 0); /* 0x10065AB8: push 0 */\n" +
+            fit_before("RECOMP_CALL(sub_1008B830); /* 0x10065ABA: call 0x1008b830 */",
+                       "32.0f")),
+        (width_store, width_store + "\n"
+            "    if (pk_color_cells_square(MEMF(esi + 0xE0), MEMF(esi + 0xE4)))\n"
+            "        MEM32(esi + 0xD8) = (uint32_t)pk_color_row_width("
+            "MEMF(esi + 0xE0), MEMF(esi + 0xE4));"),
+        (click_open, "void sub_10065D20(void) {\n"
+            "    int32_t pk_color_mouse_x = 0;\n"
+            "    uint32_t _cf = 0;"),
+        (mouse_load, mouse_load + "\n"
+            "    pk_color_mouse_x = (int32_t)MEM32(esp + 0x4);"),
+        (index_store,
+            "    if (pk_color_cells_square(MEMF(esi + 0xE0), MEMF(esi + 0xE4)))\n"
+            "        ecx = (uint32_t)pk_color_cell_index(pk_color_mouse_x,\n"
+            "            (int32_t)MEM32(esi + 0x74), MEMF(esi + 0xE4));\n"
+            "    ecx = (uint32_t)pk_color_clamp_index((int32_t)ecx);\n"
+            "    " + index_store.strip()),
+    )
+    apply_engine_patches(directory, patches, "color picker cells")
+
+def wrap_engine_boss_ring(directory):
+    """Keep the native boss ring proportional to the fitted portrait."""
+    push = "    PUSH32(esp, eax); /* 0x1008EBDC: push eax */"
+    replacement = (
+        "    {\n"
+        "        extern void pk_hud_fit_boss_quad(float *, float *, float, float);\n"
+        "        float boss_x = MEMF(esp), boss_w = MEMF(esp + 8);\n"
+        "        pk_hud_fit_boss_quad(&boss_x, &boss_w, MEMF(0x103E9DE8), MEMF(0x103E9DEC));\n"
+        "        MEMF(esp) = boss_x;\n"
+        "        MEMF(esp + 8) = boss_w;\n"
+        "    }\n" + push
+    )
+    apply_engine_patches(directory, ((push, replacement),), "boss health ring")
+
+
+def _hud_fit_quad(call_line, helper):
+    """Adjust x and width already pushed for HUD::DrawQuad(Texture*, x, y, w, h, ...)."""
+    return (
+        "    {\n"
+        "        float fit_x = MEMF(esp + 4), fit_w = MEMF(esp + 12);\n"
+        f"        {helper}(&fit_x, &fit_w, MEMF(0x103E9DE8), MEMF(0x103E9DEC));\n"
+        "        MEMF(esp + 4) = fit_x;\n"
+        "        MEMF(esp + 12) = fit_w;\n"
+        "    }\n"
+        f"    {call_line}"
+    )
+
+
+def restore_engine_loading_sketch(directory):
+    """Loading renders synchronously, before the published screen state updates."""
+    line = "RECOMP_CALL(sub_1008B830); /* 0x1006A347: call 0x1008b830 */"
+    fitted = _hud_fit_quad(line, "pk_hud_fit_slot")
+    original = _hud_fit_anchor(line)
+    found = 0
+    for path in sorted(directory.glob("functions_*.c")):
+        text = path.read_text(encoding="utf-8")
+        restored = text.replace(fitted, original)
+        found += restored.count(original)
+        if restored != text:
+            path.write_text(restored, encoding="utf-8")
+    if found != 1:
+        raise SystemExit(f"loading sketch call missing or duplicated: {found}")
+
+
+def wrap_engine_hud_fit(directory):
+    """Fit native counter digits, map sketches and image-button art by screen.
+
+    The boss ring has its own hook. Full-bleed plates are not patched: the slot
+    helper ignores a virtual width of 900 or more, and the plate calls that
+    follow the sketches are different addresses. 0x10040300 multiplies the same
+    370.0 constant as the sketch and is left alone.
+
+    MenuItemSlider::Render draws the lever (HUD/border/dzwigienka_duza, 45x59)
+    at 0x10086140 with texW*sx by texH*sy. The opaque pixels sit on the texture
+    center, and that center is the stretched rectangle's center, so the slot
+    helper keeps the lever on the track. The end arrows and the tiled track are
+    different calls and are left alone. HUDConfig CrossImage is MenuItemTypes
+    .SliderImage (type 8, vtable 0x102B3890). Its render draws the slider, then
+    the selected image at 0x10087137. The x formula cancels texW, so the
+    stretched center is the intended center. ImageButtonEx (type 25, unused by
+    the scripts) draws the same square art at 0x10087A71 centered on the item
+    point. Neither hit test reads the fitted width.
+    """
+    restore_engine_loading_sketch(directory)
+    right_calls = (
+        "RECOMP_CALL(sub_1008B830); /* 0x1003F200: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x1003F266: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x1003F2CD: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x1003F334: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x1003F39A: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x1003F401: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008C5F0); /* 0x1003F46E: call 0x1008c5f0 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x1003F4DA: call 0x1008b830 */",
+    )
+    slot_calls = (
+        "RECOMP_CALL(sub_1008B830); /* 0x10044A50: call 0x1008b830 */",
+        # Slider lever. Both the plain and tinted branches join at this call.
+        "RECOMP_CALL(sub_1008B830); /* 0x10086140: call 0x1008b830 */",
+        # SliderImage preview (HUDConfig CrossImage). Center already cancels texW.
+        "RECOMP_CALL(sub_1008B830); /* 0x10087137: call 0x1008b830 */",
+        # ImageButtonEx preview, already centered on the item point.
+        "RECOMP_CALL(sub_1008B830); /* 0x10087A71: call 0x1008b830 */",
+    )
+    # Image-button draws chop to the same ints the hit test stores.
+    image_calls = (
+        "RECOMP_CALL(sub_1008B830); /* 0x10066446: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x100664FD: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x1006660E: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x100666B3: call 0x1008b830 */",
+        "RECOMP_CALL(sub_1008B830); /* 0x100667FA: call 0x1008b830 */",
+    )
+    checkbox = (
+        (
+            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE0); /* 0x10065177: fmul dword ptr [esi + 0xe0] */",
+            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE4); /* 0x10065177: fmul dword ptr [esi + 0xe0] */",
+        ),
+        (
+            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE0); /* 0x10065391: fmul dword ptr [esi + 0xe0] */",
+            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE4); /* 0x10065391: fmul dword ptr [esi + 0xe0] */",
+        ),
+    )
+    patches = [(_hud_fit_anchor(line), _hud_fit_quad(line, "pk_hud_fit_right")) for line in right_calls]
+    patches += [(_hud_fit_anchor(line), _hud_fit_quad(line, "pk_hud_fit_slot")) for line in slot_calls]
+    patches += [(_hud_fit_anchor(line), _hud_fit_quad(line, "pk_hud_fit_slot_px")) for line in image_calls]
+    patches += list(checkbox)
+    patches += [
+        ("void sub_1003F010(void) {", '#include "hud_fit.h"\n\nvoid sub_1003F010(void) {'),
+        ("void sub_10044860(void) {", '#include "hud_fit.h"\n\nvoid sub_10044860(void) {'),
+        ("void sub_1006A250(void) {", '#include "hud_fit.h"\n\nvoid sub_1006A250(void) {'),
+        ("void sub_10085E90(void) {", '#include "hud_fit.h"\n\nvoid sub_10085E90(void) {'),
+    ]
+    apply_engine_patches(directory, patches, "HUD quad fit")
+    _wrap_image_button_hit(directory)
+
+
+# C99 has no implicit declaration. The prototype has to be in the wrapper.
+_IMAGE_HIT_RAW = "void sub_100662F0(void) {"
+_IMAGE_HIT_WRAP = (
+    '#include "hud_fit.h"\n\n'
+    "void sub_100662F0_lifted(void);\n\n"
+    "void sub_100662F0(void) {\n"
+    "    uint32_t pk_item = g_ecx;\n"
+    "    int32_t pk_saved_x = 0, pk_saved_w = 0;\n"
+    "    int pk_fitted = 0;\n"
+    "    if (pk_item && MEM32(pk_item) == 0x102B1FE0u) {\n"
+    "        float pk_fit_x = (float)(int32_t)MEM32(pk_item + 0x74);\n"
+    "        float pk_fit_w = (float)(int32_t)MEM32(pk_item + 0xD8);\n"
+    "        pk_saved_x = (int32_t)pk_fit_x;\n"
+    "        pk_saved_w = (int32_t)pk_fit_w;\n"
+    "        pk_hud_fit_slot_px(&pk_fit_x, &pk_fit_w, MEMF(0x103E9DE8), MEMF(0x103E9DEC));\n"
+    "        MEM32(pk_item + 0x74) = (uint32_t)(int32_t)pk_fit_x;\n"
+    "        MEM32(pk_item + 0xD8) = (uint32_t)(int32_t)pk_fit_w;\n"
+    "        pk_fitted = 1;\n"
+    "    }\n"
+    "    sub_100662F0_lifted();\n"
+    "    if (pk_fitted) {\n"
+    "        MEM32(pk_item + 0x74) = (uint32_t)pk_saved_x;\n"
+    "        MEM32(pk_item + 0xD8) = (uint32_t)pk_saved_w;\n"
+    "    }\n"
+    "}\n\n"
+    "void sub_100662F0_lifted(void) {"
+)
+# First wrap omitted the prototype. Replace that exact block if it is still present.
+_IMAGE_HIT_WRAP_IMPLICIT = _IMAGE_HIT_WRAP.replace(
+    "void sub_100662F0_lifted(void);\n\n", "", 1
+)
+_IMAGE_HIT_WRAP_LOCAL_ECX = _IMAGE_HIT_WRAP.replace(
+    "uint32_t pk_item = g_ecx;", "uint32_t pk_item = ecx;", 1
+)
+
+
+def _wrap_image_button_hit(directory):
+    found = 0
+    for path in sorted(directory.glob("functions_*.c")):
+        text = path.read_text(encoding="utf-8")
+        if _IMAGE_HIT_WRAP in text:
+            found += 1
+            continue
+        if _IMAGE_HIT_WRAP_LOCAL_ECX in text:
+            path.write_text(text.replace(_IMAGE_HIT_WRAP_LOCAL_ECX, _IMAGE_HIT_WRAP, 1), encoding="utf-8")
+            print(f"corrected image-button hit register in {path.name}", flush=True)
+            found += 1
+            continue
+        if _IMAGE_HIT_WRAP_IMPLICIT in text:
+            path.write_text(text.replace(_IMAGE_HIT_WRAP_IMPLICIT, _IMAGE_HIT_WRAP, 1), encoding="utf-8")
+            print(f"wrapped image-button hit in {path.name}", flush=True)
+            found += 1
+            continue
+        if text.count(_IMAGE_HIT_RAW) == 1:
+            path.write_text(text.replace(_IMAGE_HIT_RAW, _IMAGE_HIT_WRAP, 1), encoding="utf-8")
+            print(f"wrapped image-button hit in {path.name}", flush=True)
+            found += 1
+    if found != 1:
+        raise SystemExit(f"image-button hit wrap missing or duplicated: {found}")
+
+
+def _hud_fit_anchor(call_line):
+    return "    " + call_line
 
 
 def wrap_engine_hud_rotation(directory):
@@ -645,7 +896,7 @@ def wrap_engine_hud_rotation(directory):
 
 
 def wrap_engine_chapter_map_labels(directory):
-    """Keep the map label's font metrics in the artwork's 1024x768 coordinates."""
+    """Keep map labels proportional, positioned in the artwork's 1024x768 grid."""
     map_labels = "void sub_100438D0(void) {"
     font_draw = "void sub_1008D5C0(void) {"
     font_size = "    _st[0] *= _st[1]; /* 0x10090D03: fmul st(1) */"
@@ -673,7 +924,7 @@ def wrap_engine_chapter_map_labels(directory):
         (glyph_scales, glyph_scales.replace(
             "    _flag_a",
             "    if (pk_chapter_map_labels) {\n"
-            "        MEMF(esp + 0x34) *= MEMF(0x103E9DE8) / 1024.0f;\n"
+            "        MEMF(esp + 0x34) *= MEMF(0x103E9DEC) / 768.0f;\n"
             "        MEMF(esp + 0x2C) *= MEMF(0x103E9DEC) / 768.0f;\n"
             "    }\n"
             "    _flag_a", 1
@@ -683,6 +934,16 @@ def wrap_engine_chapter_map_labels(directory):
             "        eax = (uint32_t)(int32_t)((int32_t)eax * (MEMF(0x103E9DEC) / 768.0f));"
         )),
     )
+    # Upgrade existing generated code as well as a fresh lift.
+    glyph_patch = patches[4][1]
+    legacy = glyph_patch.replace(
+        "MEMF(esp + 0x34) *= MEMF(0x103E9DEC) / 768.0f;",
+        "MEMF(esp + 0x34) *= MEMF(0x103E9DE8) / 1024.0f;",
+    )
+    for path in sorted(directory.glob("functions_*.c")):
+        text = path.read_text(encoding="utf-8")
+        if legacy in text:
+            path.write_text(text.replace(legacy, glyph_patch), encoding="utf-8")
     apply_engine_patches(directory, patches, "chapter map labels")
 
 

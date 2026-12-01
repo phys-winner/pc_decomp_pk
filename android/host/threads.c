@@ -39,6 +39,7 @@ struct void_thread {
     jmp_buf exit_jb;
     int exit_armed;
     pthread_t pt;
+    pthread_cond_t cs_cond_self;       /* signaled only when this thread is handed a critical section */
     struct void_thread *next_thread;   /* every guest thread, for TLS slot resets */
     int exited;                        /* thread_main is done with it (CreateThread threads) */
     uint32_t tls_alloc[STATIC_TLS_MODULES];   /* static TLS block allocations, for reclamation */
@@ -340,6 +341,8 @@ static void_thread *thread_new(uint32_t guest_stack)
     t->regs.fp_round_mask = t->regs.fp_store_mask = ~0ull;   /* fp_cw_masks(0x027F) */
     t->regs.fpu_cmp = 1;
     t->regs.mxcsr = 0x1F80;
+    /* Before the record is visible to other host threads. A waiter blocks on this cond. */
+    if (pthread_cond_init(&t->cs_cond_self, NULL)) void_fatal("critical-section cond init failed");
     pthread_mutex_lock(&threads_lock);
     pthread_once(&cpu_model_once, cpu_model_init);
     t->affinity_mask = guest_process_mask;
@@ -781,16 +784,25 @@ WINAPI_EXPORT(K32, FlsFree, 1) { return TlsFree_impl(); }
 WINAPI_EXPORT(K32, FlsGetValue, 1) { return TlsGetValue_impl(); }
 WINAPI_EXPORT(K32, FlsSetValue, 2) { return TlsSetValue_impl(); }
 
-/* Critical sections live in guest memory; contention waits on a generation
- * counter so an unlock between the owner check and the wait is never lost.
- * cs_waiters counts threads parked on it: a waiter registers while it still
- * holds the machine and only then lets it go, and a release runs on the
- * machine too, so a release that sees no waiters skips the wake-up (the
- * game's CRT takes a few thousand uncontended sections a frame). */
+/* Critical sections live in guest memory. cs_waiters counts threads parked
+ * on one: a waiter registers while it still holds the machine and only then
+ * lets it go, and a release runs on the machine too, so a release that sees
+ * no waiters skips the wake-up (the game's CRT takes a few thousand
+ * uncontended sections a frame). Each waiter sleeps on its own cond. The
+ * last matching waiter was registered first; a final leave makes that thread
+ * the owner and wakes only it. Clearing the owner and waking everyone let
+ * the releasing thread, which still holds the machine, take the section back
+ * before any waiter ran. */
 static pthread_mutex_t cs_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t cs_cond = PTHREAD_COND_INITIALIZER;
-static uint64_t cs_generation;
 static uint32_t cs_waiters;
+typedef struct cs_waiter {
+    struct cs_waiter *next;
+    uint32_t cs;
+    pthread_cond_t *cond;
+    int released; /* 2: cs_leave made this thread the owner */
+    uint32_t tid;
+} cs_waiter;
+static cs_waiter *cs_waiter_list; /* guarded by cs_lock */
 
 static uint32_t cs_effective_spin(uint32_t spin)
 {
@@ -850,16 +862,23 @@ static void cs_enter(uint32_t cs)
             MEM32(cs + 4) += 1;
             return;
         }
+        /* Registered while this thread still holds the machine, so the owner
+         * cannot leave before the registration is visible. A thread id of 0
+         * would publish as "free"; guest ids start at 0x104. */
         pthread_mutex_lock(&cs_lock);
-        uint64_t seen = cs_generation;
+        cs_waiter self = { cs_waiter_list, cs, &void_thread_self()->cs_cond_self, 0, tid };
+        cs_waiter_list = &self;
         __atomic_add_fetch(&cs_waiters, 1, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&cs_lock);
         void_blocking_begin();
         pthread_mutex_lock(&cs_lock);
-        while (cs_generation == seen) pthread_cond_wait(&cs_cond, &cs_lock);
+        while (!self.released) pthread_cond_wait(self.cond, &cs_lock);
+        for (cs_waiter **link = &cs_waiter_list; *link; link = &(*link)->next)
+            if (*link == &self) { *link = self.next; break; }
         __atomic_sub_fetch(&cs_waiters, 1, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&cs_lock);
         void_blocking_end();
+        if (self.released == 2) return; /* cs_leave handed the section to this thread */
     }
 }
 
@@ -881,8 +900,23 @@ static void cs_leave(uint32_t cs)
 #endif
         if (__atomic_load_n(&cs_waiters, __ATOMIC_ACQUIRE)) {
             pthread_mutex_lock(&cs_lock);
-            ++cs_generation;
-            pthread_cond_broadcast(&cs_cond);
+            /* Newest waiter is at the head, so the last match has waited longest.
+             * A zero thread id is not an owner (it means free). */
+            cs_waiter *oldest = NULL;
+            for (cs_waiter *waiter = cs_waiter_list; waiter; waiter = waiter->next)
+                if (waiter->cs == cs && !waiter->released && waiter->tid) oldest = waiter;
+            if (oldest) {
+                MEM32(cs + 12) = oldest->tid;
+                MEM32(cs + 8) = 1;
+#ifdef PK_NAN_TRACE
+                PK_WTRACE_HOST_WRITE(cs + 4, 4, MEM32(_wt_addr) = 0);
+#else
+                PK_HOST_STORE(3, cs + 4);
+                MEM32(cs + 4) = 0;
+#endif
+                oldest->released = 2;
+                pthread_cond_signal(oldest->cond);
+            }
             pthread_mutex_unlock(&cs_lock);
         }
     } else {
@@ -1199,7 +1233,10 @@ static void thread_object_destroy(void_object *o)
 {
     void_thread *t = (void_thread *)o->data;
     o->data = NULL;
-    if (t && t->guest_owned && t->exited) free(t);
+    if (t && t->guest_owned && t->exited) {
+        pthread_cond_destroy(&t->cs_cond_self);
+        free(t);
+    }
 }
 
 /* Every guest thread waits while another holds the machine, so a holder on a
@@ -1397,7 +1434,13 @@ WINAPI_EXPORT(K32, CreateThread, 6)
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&t->pt, &attr, thread_main, t)) {
         pthread_attr_destroy(&attr);
+        /* There will be no thread_main to unlink the TIB/stack or release the
+         * running thread's object reference. Do both on this failure path. */
+        void_object *object = t->object;
+        thread_release_guest(t);
+        t->exited = 1;
         void_handle_close(handle);
+        void_object_release(object);
         void_set_last_error(ERROR_NOT_ENOUGH_MEMORY_);
         return 0;
     }

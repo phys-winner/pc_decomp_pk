@@ -20,6 +20,9 @@ void void_input_pump(void);
 void void_input_movie_peek(void);
 void void_input_drop_pointer_edges(void);
 uint32_t void_input_frame(void);
+/* Entries into DIInputSystem::Tick (pk_inp_tick), not presented frames.
+ * Advanced on the game thread with a release store. The UI thread may load it. */
+uint32_t pk_menu_logic_tick(void);
 
 /* Host side (any thread): record events from Android. */
 void void_input_key(uint32_t vk, int down);

@@ -63,7 +63,7 @@ static uint32_t dword_at(uint32_t address)
 }
 
 /* Game thread (owns the machine): recomputes the state. */
-static int pk_state_read(void)
+int pk_port_screen_state(void)
 {
     uint32_t engine = dword_at(PK_GENGINE);
     uint32_t system = engine ? dword_at(engine + 0xF0u) : 0;
@@ -352,9 +352,21 @@ static uint32_t pk_input_system(void)
     return input && void_vm_readable(input + 0x3454u, 8) ? input : 0;
 }
 
+/* Entries into DIInputSystem::Tick. pk_inp_tick is the prefix of sub_10035220
+ * (tools/lift_painkiller.py): it runs before ProcessEvents and returns 0, so
+ * the lifted body still runs. There is no hook at the end of that Tick.
+ * Release so the UI thread's warp stamp observes this entry. */
+static uint32_t menu_logic_tick;
+
+uint32_t pk_menu_logic_tick(void)
+{
+    return __atomic_load_n(&menu_logic_tick, __ATOMIC_ACQUIRE);
+}
+
 /* DIInputSystem::Tick: one input tick begins; latched presses that were read retire. */
 int pk_inp_tick(void)
 {
+    __atomic_add_fetch(&menu_logic_tick, 1, __ATOMIC_RELEASE);
     pthread_mutex_lock(&touch_lock);
     weapon_tick_locked();
     touch_latch &= ~touch_shown;
@@ -502,11 +514,10 @@ int pk_port_menu_cursor(void) { return __atomic_load_n(&pk_menu_cursor, __ATOMIC
 
 uint32_t pk_port_map_crystal(void)
 {
-    if (!(pk_port_state() & PK_STATE_MAP)) return 0;
     uint32_t engine = dword_at(PK_GENGINE);
     uint32_t system = engine ? dword_at(engine + 0xF0u) : 0;
     uint32_t map = system ? dword_at(system + 0x5D6BDCu) : 0;
-    return map ? dword_at(map + 60u) : 0;
+    return byte_at(map, 0) ? dword_at(map + 60u) : 0;
 }
 
 /* ------------------------------------------------------- the port's options
@@ -785,7 +796,7 @@ static void port_install_tick(int state)
 /* Called from the game thread's message pump (user32.c). */
 void pk_port_tick(void)
 {
-    int state = pk_state_read();
+    int state = pk_port_screen_state();
     int previous = __atomic_exchange_n(&pk_state, state, __ATOMIC_ACQ_REL);
     touch_context_update(state);
     uint32_t aim = 0;

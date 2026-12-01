@@ -24,8 +24,8 @@ from dependencies import prepare_all
 ROOT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "AppData/Local/Android/Sdk"))
 JDK = Path(os.environ.get("JAVA_HOME", r"C:\Portable\jdk-24.0.1"))
-TOOLS = SDK / "build-tools" / "36.1.0"
-ANDROID = SDK / "platforms" / "android-37.0" / "android.jar"
+TOOLS = SDK / "build-tools" / "37.0.0"
+ANDROID = SDK / "platforms" / "android-37.2" / "android.jar"
 # The NDK tools/build_android.py pins: ANDROID_NDK_HOME may name r16, which lacks the aarch64 sysroot.
 NDK = SDK / "ndk" / "27.2.12479018"
 LIBRARY = ROOT / "build" / "android" / "libpainkiller.so"

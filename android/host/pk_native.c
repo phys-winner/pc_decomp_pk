@@ -7,6 +7,11 @@
  *   from the 5.0.2 sources over the guest's own data layout, so every other
  *   lifted function keeps working on the same tables;
  *   Havok's broadphase ray query, the hottest lifted function (below).
+ *   Convex-hull index cache (pk_convex_cook): memoizes sub_1023FD80's qh_pointid
+ *   buffer. Misses still go through pk_hull_build so 24-bit x87 rounding stays.
+ *   This cache is not one of the groups below: "off" and "check" leave it alone.
+ *   "-hull" disables it and "hullcheck" compares it. "hullcheck" must not arm
+ *   the other comparators (the word contains "check").
  *
  * tools/lift_painkiller.py wraps each original function: the wrapper calls the
  * hook first, and the lifted body runs when the hook declines. Switch with
@@ -14,6 +19,7 @@
  * "-mp3" (one group off; the MP3 decoder is android/host/pk_mp3.c), "check" (both bodies run, the lifted answer is kept and compared with
  * the native one; mismatches are logged). */
 #include "host.h"
+#include "pk_hull_cache.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,7 +49,8 @@ static __attribute__((noinline, cold)) int enabled_slow(int group)
         if (strstr(v, "-havok")) groups &= ~GROUP_HAVOK;
         if (strstr(v, "-mp3")) groups &= ~GROUP_MP3;
         if (strstr(v, "-gc")) groups &= ~GROUP_GC;
-        checking = strstr(v, "check") != NULL && !strstr(v, "gccheck");
+        /* "hullcheck" and "gccheck" contain "check" but are their own switches. */
+        checking = strstr(v, "check") != NULL && !strstr(v, "gccheck") && !strstr(v, "hullcheck");
         void_log("[native] math %s, Lua tables %s, Lua collector %s, Havok broadphase ray %s, MP3 decoder %s%s",
             groups & GROUP_MATH ? "native" : "lifted", groups & GROUP_LUA ? "native" : "lifted",
             groups & GROUP_GC ? "native" : "lifted",
@@ -1700,6 +1707,214 @@ void pk_hull_build(void)
     total_ms += ms;
     if (ms > 50.0) void_log("[hull] #%u: %u points took %.1f ms, result %u", started, points, ms, g_eax);
     if ((started & 1023) == 0) void_log("[hull] %u hulls, %.0f ms in qhull so far", started, total_ms);
+}
+
+/* ------------------------------------------- convex index cache
+ * sub_1023FD80 is the only caller of this qhull command. It returns a fresh
+ * flag-6 buffer of qh_pointid integers (count * 12 bytes) and then wipes qhT.
+ * The caller frees that buffer. Caching the guest pointer, or the 28-byte
+ * shape sub_1023E0F0 builds around it, would use-after-free: both are freed
+ * before CreatePhysicsObjectFromMesh returns. The host table stores the
+ * integers only. A hit allocates again from the live hkThreadMemory and
+ * copies. The shape, its uint16 refcount at +6, the margin pass, and both
+ * sub_102366F0 calls still run. The two cooks in one convex build pack the
+ * same points (margin is not an input to qhull), so the second is a hit even
+ * for a mesh that is otherwise unique. The key also includes the caller's full
+ * g_fpu_cw. pk_hull_build forces 24-bit precision and restores that word, so
+ * its rounding and exception masks still belong to the cook.
+ *
+ * Fallback is the lifted body: -hull, a command mismatch, a bad pointer, a
+ * re-entrant call, a guest alloc failure, or any cook that does not return
+ * a readable count*12 buffer. Failures are not stored. debug.pk.native
+ * hullcheck cooks every time and counts mismatches. The table is not flushed
+ * on level reload; the key is bytes, and the cap drops old host copies. */
+void sub_1023FD80_lifted(void);
+
+#define PK_HULL_COMMAND_VA 0x102CC1E0u
+static const char pk_hull_command[24] = "qhull Qt Pp W1e-7 E1e-7";
+
+static pk_hull_cache g_hulls;
+static pthread_mutex_t g_hull_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_hull_mode = -1;
+static int g_hull_busy;
+static uint32_t g_hull_mem;
+
+static void hull_lock(void *ctx) { pthread_mutex_lock((pthread_mutex_t *)ctx); }
+static void hull_unlock(void *ctx) { pthread_mutex_unlock((pthread_mutex_t *)ctx); }
+
+static int hull_command_ok(void)
+{
+    return void_vm_readable(PK_HULL_COMMAND_VA, 24) &&
+        memcmp(GPTR(PK_HULL_COMMAND_VA), pk_hull_command, 24) == 0;
+}
+
+static int hull_mode(void)
+{
+    if (g_hull_mode >= 0) return g_hull_mode;
+    char v[92] = "";
+    __system_property_get("debug.pk.native", v);
+    if (strstr(v, "-hull")) g_hull_mode = 0;
+    else if (strstr(v, "hullcheck")) g_hull_mode = 2;
+    else g_hull_mode = 1;
+    pk_hull_cache_init(&g_hulls);
+    g_hulls.lock = hull_lock;
+    g_hulls.unlock = hull_unlock;
+    g_hulls.lock_ctx = &g_hull_mu;
+    if (g_hull_mode && !hull_command_ok()) {
+        void_log("[hull-cache] off: command at %08X is not the Qt cook", PK_HULL_COMMAND_VA);
+        g_hull_mode = 0;
+    }
+    void_log("[hull-cache] %s", g_hull_mode == 0 ? "off" : g_hull_mode == 2 ? "check" : "on");
+    return g_hull_mode;
+}
+
+static int hull_alloc(void *ctx, uint32_t nbytes, uint32_t flags, pk_hull_span *out)
+{
+    uint32_t mem, vt, va, args[2];
+    (void)ctx;
+    memset(out, 0, sizeof *out);
+    mem = MEM32(0x14FEBEDCu);
+    if (mem < 0x10000u || !void_vm_readable(mem, 4)) return 0;
+    vt = MEM32(mem);
+    if (vt < 0x10000u || !void_vm_readable(vt, 8)) return 0;
+    args[0] = nbytes;
+    args[1] = flags;
+    va = void_call_guest_this(MEM32(vt), mem, 2, args);
+    if (!va || !void_vm_writable(va, nbytes)) {
+        if (va) {
+            uint32_t one = va;
+            void_call_guest_this(MEM32(vt + 4), mem, 1, &one);
+        }
+        return 0;
+    }
+    out->id = va;
+    out->bytes = GPTR(va);
+    out->size = nbytes;
+    return 1;
+}
+
+/* Capture out-pointer arguments before the lifted cook reuses a stack slot. */
+static int hull_cook(void *ctx, int32_t numpoints, const void *points, uint32_t point_bytes,
+    int32_t *count, void **indices, uint32_t *index_bytes, uint32_t *guest_id)
+{
+    uint32_t count_ptr = MEM32(g_esp + 12), buf_ptr = MEM32(g_esp + 16), buf, nbytes;
+    int32_t n;
+    (void)ctx;
+    (void)numpoints;
+    (void)points;
+    (void)point_bytes;
+    sub_1023FD80_lifted();
+    if ((g_eax & 0xFFu) == 0) return 0;
+    /* The lifted function reuses its fourth argument slot for qhull's status.
+     * The pointees remain live, but that stack slot no longer holds buf_ptr. */
+    if (!void_vm_readable(count_ptr, 4) || !void_vm_readable(buf_ptr, 4)) return 0;
+    n = (int32_t)MEM32(count_ptr);
+    buf = MEM32(buf_ptr);
+    if (n <= 0 || (uint32_t)n > (UINT32_MAX / 12u)) return 0;
+    nbytes = (uint32_t)n * 12u;
+    if (!buf || !void_vm_readable(buf, nbytes)) return 0;
+    *count = n;
+    *indices = GPTR(buf);
+    *index_bytes = nbytes;
+    *guest_id = buf;
+    return 1;
+}
+
+static void hull_log(int force)
+{
+    pk_hull_cache_stats s;
+    uint64_t n;
+    pthread_mutex_lock(&g_hull_mu);
+    pk_hull_cache_copy_stats(&g_hulls, &s);
+    pthread_mutex_unlock(&g_hull_mu);
+    n = s.hits + s.misses + s.checks;
+    if (!force && (n == 0 || (n & 255u))) return;
+    void_log("[hull-cache] hits %llu misses %llu stores %llu fail %llu fallback %llu evict %llu "
+             "mismatch %llu reject %llu check %llu compared %llu entries %u bytes %u",
+        (unsigned long long)s.hits, (unsigned long long)s.misses, (unsigned long long)s.stores,
+        (unsigned long long)s.failures, (unsigned long long)s.fallbacks, (unsigned long long)s.evictions,
+        (unsigned long long)s.mismatches, (unsigned long long)s.rejects, (unsigned long long)s.checks,
+        (unsigned long long)s.compared,
+        s.entries, s.live_bytes);
+}
+
+void pk_convex_cache_reset(void)
+{
+    if (g_hull_mode < 0) hull_mode();
+    pthread_mutex_lock(&g_hull_mu);
+    if (!g_hulls.ready) pk_hull_cache_init(&g_hulls);
+    pk_hull_cache_reset(&g_hulls);
+    pthread_mutex_unlock(&g_hull_mu);
+    void_log("[hull-cache] reset");
+}
+
+void pk_convex_cache_stats(pk_hull_cache_stats *s)
+{
+    if (!g_hulls.ready) pk_hull_cache_init(&g_hulls);
+    pthread_mutex_lock(&g_hull_mu);
+    pk_hull_cache_copy_stats(&g_hulls, s);
+    pthread_mutex_unlock(&g_hull_mu);
+}
+
+void pk_convex_cook(void)
+{
+    int mode, ran = 0, eax, count = 0;
+    uint32_t esp0, points, count_ptr, buf_ptr, point_bytes, guest = 0, mem;
+    int32_t num;
+    pk_hull_cache_stats before, after;
+
+    if (g_hull_busy) {
+        sub_1023FD80_lifted();
+        return;
+    }
+    mode = hull_mode();
+    if (mode == 0) {
+        sub_1023FD80_lifted();
+        return;
+    }
+    esp0 = g_esp;
+    num = (int32_t)MEM32(esp0 + 4);
+    points = MEM32(esp0 + 8);
+    count_ptr = MEM32(esp0 + 12);
+    buf_ptr = MEM32(esp0 + 16);
+    if (num < 4 || num > 16384 || (uint32_t)num > (UINT32_MAX / 12u)) {
+        sub_1023FD80_lifted();
+        return;
+    }
+    point_bytes = (uint32_t)num * 12u;
+    if (!points || !void_vm_readable(points, point_bytes) ||
+        !void_vm_writable(count_ptr, 4) || !void_vm_writable(buf_ptr, 4)) {
+        sub_1023FD80_lifted();
+        return;
+    }
+    mem = MEM32(0x14FEBEDCu);
+    if (g_hull_mem && mem != g_hull_mem)
+        void_log("[hull-cache] thread memory %08X (was %08X); index bytes kept", mem, g_hull_mem);
+    if (mem >= 0x10000u) g_hull_mem = mem;
+
+    pk_convex_cache_stats(&before);
+    g_hull_busy = 1;
+    eax = pk_hull_cache_serve(&g_hulls, mode, pk_hull_cache_options(g_fpu_cw), num, GPTR(points), point_bytes,
+        hull_cook, NULL, hull_alloc, NULL, &count, &guest, &ran);
+    g_hull_busy = 0;
+    if (!ran) {
+        if (eax && guest) {
+            MEM32(count_ptr) = (uint32_t)count;
+            MEM32(buf_ptr) = guest;
+            g_eax = 1;
+        } else {
+            MEM32(count_ptr) = 0;
+            MEM32(buf_ptr) = 0;
+            g_eax = 0;
+        }
+        g_esp = esp0 + 4u;
+    }
+    pk_convex_cache_stats(&after);
+    if (after.mismatches > before.mismatches)
+        void_log("[hull-cache] mismatch on %d points; kept the freshly cooked result", num);
+    if (after.hits == 1 && before.hits == 0)
+        void_log("[hull-cache] first hit, %d points, %d index records", num, count);
+    hull_log(0);
 }
 
 /* ------------------------------------------------------------ Lua sweep

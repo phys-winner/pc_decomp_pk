@@ -64,12 +64,43 @@ if PortMenu and PortOptions then
 	end
 end
 
+-- SaveGame.Load only deactivates PainMenu; an open board/map would keep drawing
+-- over the restored world. SwitchToMenu closes those screens through the engine.
+if SaveGame and SaveGame.Load and not PortMenu.SaveGameLoad then
+	PortMenu.SaveGameLoad = SaveGame.Load
+	function SaveGame:Load(slot, loadOnly, demo)
+		if not PMENU.Active() then PMENU.SwitchToMenu() end
+		return PortMenu.SaveGameLoad(self, slot, loadOnly, demo)
+	end
+end
+
+-- Fix Compilation's nil-weapon fallback keeps the first enabled weapon. While
+-- the demon gun is enabled that is slot 1, so the hidden painkiller fires
+-- instead of DemonGun. WeaponChangeConfirmation is what EnableDemon uses;
+-- TryToChangeWeapon returns immediately during the morph and cannot put it back.
+-- The last second restores the previous weapon while Game.IsDemon is still set.
+local function keepDemonGun()
+	if not Game or not GModes or Game.GMode ~= GModes.SingleGame or not Game.IsDemon or not Player or not Player._Entity then return end
+	if not Player.EnabledWeapons or Player.EnabledWeapons[10] ~= "DemonGun" then return end
+	if Player._CurWeaponIndex == 10 then return end
+	local proc = Game._DemonProc
+	if proc and type(proc.TickCount) == "number" and type(proc.EffectTime) == "number" and
+		type(proc.FadeInTime) == "number" and type(proc.FadeOutTime) == "number" and
+		proc.TickCount > proc.EffectTime - proc.FadeOutTime - proc.FadeInTime then
+		return
+	end
+	if CPlayer and CPlayer.WeaponChangeConfirmation and type(RawCallMethod) == "function" then
+		RawCallMethod(CPlayer.WeaponChangeConfirmation, Player._Entity, 10)
+	end
+end
+
 if PortMenu and Game and not PortMenu.GameTick then
 	PortMenu.GameTick = Game.Tick
 	-- Keep the slot selectable if a mod substitutes a weapon with another name.
 	local stockWeapons = {"PainKiller", "Shotgun", "StakeGunGL", "MiniGunRL", "DriverElectro", "RifleFlameThrower", "BoltGunHeater"}
 	function Game:Tick(delta)
 		PortMenu.GameTick(self, delta)
+		keepDemonGun()
 		local status = 0
 		if self.LevelStarted and Player and Player._Entity and not Player._died then
 			status = 16384

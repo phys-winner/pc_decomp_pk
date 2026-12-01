@@ -83,6 +83,12 @@ JNIEXPORT jint JNICALL Java_org_painkiller_port_GameActivity_nativeUpscalerStatu
 }
 static float selected_refresh = 60;
 static uint32_t display_rates[32] = {60}, display_rate_count = 1;
+static void apply_frame_limit(void);
+
+static int frame_limit_follows_refresh(void)
+{
+    return selected_fps == 0.0f || selected_fps == PK_FPS_HALF || selected_fps == PK_FPS_THIRD;
+}
 
 uint32_t void_android_refresh_rate(int index)
 {
@@ -121,6 +127,7 @@ JNIEXPORT void JNICALL Java_org_painkiller_port_GameActivity_nativeDisplayRates(
     display_rate_count = used;
     selected_refresh = selected;
     pthread_mutex_unlock(&window_lock);
+    if (frame_limit_follows_refresh()) apply_frame_limit();
 }
 static int touch_only;
 static int menu_debug;
@@ -462,7 +469,7 @@ JNIEXPORT jfloat JNICALL Java_org_painkiller_port_GameActivity_nativeSelectRefre
     pthread_mutex_lock(&window_lock);
     selected_refresh = chosen;
     pthread_mutex_unlock(&window_lock);
-    if (selected_fps == 0.0f) apply_frame_limit();
+    if (frame_limit_follows_refresh()) apply_frame_limit();
     return chosen;
 }
 

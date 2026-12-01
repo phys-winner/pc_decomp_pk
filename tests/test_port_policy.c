@@ -94,6 +94,11 @@ int main(void)
     expect(pk_click_hold_up(1, 10, 11) == 1, "next frame still holds the up");
     expect(pk_click_hold_up(1, 10, 12) == 0, "two frames later the up is delivered");
     expect(pk_click_hold_up(0, 10, 10) == 0, "up without a down is not held");
+    expect(pk_menu_edge_held(5, 5) == 1, "same logic tick holds a menu edge");
+    expect(pk_menu_edge_held(5, 6) == 0, "the next logic tick releases a menu edge");
+    expect(pk_menu_edge_held(0, 0) == 1, "a stamp before any tick still waits");
+    expect(pk_menu_edge_held(0xffffffffu, 0) == 0, "wrap by one tick releases");
+    expect(pk_menu_edge_held(1, 0) == 0, "a wrapped counter is not a signed wait");
 
     expect(pk_audio_retry_ms(0) == 0, "no delay before a failure");
     expect(pk_audio_retry_ms(1) == 20, "first retry is 20 ms");

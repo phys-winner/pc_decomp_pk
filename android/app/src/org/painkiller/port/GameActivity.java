@@ -227,6 +227,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        /* Before Launch.attach: recordStart replaces launch-painkiller.properties, and a direct
+           start with storage still denied never reaches the migrate hook first. */
+        GameLanguage.noteUpgrade(this);
         /* Before native code: the launcher's PORT_* variables (renderer, game folder, version) go
            into the process environment. */
         launch = attachLauncher();
@@ -942,8 +945,25 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         } catch (android.system.ErrnoException e) {
             android.util.Log.w("painkiller", "PK_MODS: " + e);
         }
+        boolean upgradeResetColor = false;
         try {
-            writeLanguageLoader(userdata);
+            UpgradeMigration.Outcome upgrade = GameLanguage.prepareForStart(this, game, userdata);
+            if (upgrade != null && upgrade.adopted != null) {
+                Locale deviceLocale = android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0);
+                launchLanguage = GameLanguage.resolve(upgrade.adopted, deviceLocale == null ? "" : deviceLocale.getLanguage());
+                setUiLanguage(launchLanguage);
+                try {
+                    android.system.Os.setenv("PORT_LANGUAGE", launchLanguage, true);
+                } catch (android.system.ErrnoException e) {
+                    android.util.Log.w("painkiller", "game language environment", e);
+                }
+            }
+            upgradeResetColor = upgrade != null && upgrade.memoryReset;
+        } catch (RuntimeException e) {
+            android.util.Log.w("painkiller", "upgrade", e);
+        }
+        try {
+            writeLanguageLoader(userdata, upgradeResetColor);
         } catch (IOException e) {
             android.util.Log.w("painkiller", "cannot prepare language loader", e);
             refuse(say("Could not prepare the game language in the save folder.",
@@ -976,15 +996,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** The lifted engine reads this overlay before either the stock or gameplay-layer text loader. */
-    private void writeLanguageLoader(File userdata) throws IOException {
+    private void writeLanguageLoader(File userdata, boolean upgradeResetColor) throws IOException {
         File scripts = new File(userdata, "overlay/Data/LScripts");
         Files.createDirectories(scripts.toPath());
         File temporary = File.createTempFile("loader-", ".tmp", scripts);
         try {
             try (InputStream script = getAssets().open("port/Loader.lua");
                  FileOutputStream out = new FileOutputStream(temporary)) {
-                out.write(("local launcherLanguage = \"" + launchLanguage + "\"\n")
-                    .getBytes(StandardCharsets.US_ASCII));
+                StringBuilder prefix = new StringBuilder();
+                prefix.append("local launcherLanguage = \"").append(launchLanguage).append("\"\n");
+                if (upgradeResetColor) prefix.append("local upgradeResetColor = true\n");
+                out.write(prefix.toString().getBytes(StandardCharsets.US_ASCII));
                 byte[] buffer = new byte[4096];
                 for (int n; (n = script.read(buffer)) != -1;) out.write(buffer, 0, n);
             }

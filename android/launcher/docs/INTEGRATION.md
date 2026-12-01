@@ -402,7 +402,7 @@ if (fpsOverlay != null) {
 | `android/app/AndroidManifest.xml` | targetSdk 35 → 37, значок, метки лаунчера, у `GameActivity` убран `MAIN/LAUNCHER`, убран устаревший `requestLegacyExternalStorage` |
 | `android/app/src/org/ut3/port/LauncherHooks.java` | новый: рендерер читается/пишется в `UTAndroidPort.ini` — лаунчер и вкладка ANDROID в игре всегда согласованы; `missing()` — файлы выбранного языка (`Localization/<LANG>/`, `Startup_<LANG>.upk`) |
 | `android/app/src/org/ut3/port/GameActivity.java` | `Launch.attach` первым делом, `starting`/`failed` во всех ветках старта (тексты en/ru/de/pl), `firstFrame` при первом кадре, `exited` при остановке (0 → лаунчер), «назад» через `OnBackInvokedCallback`, «назад» до старта игры → лаунчер |
-| `tools/build_apk.py` | платформа android-37.0, база (`android/launcher` или `../launcher`), значки, `libportprobe.so`, названия лицензий, отметка о лаунчере в квитанции (`launcher.probe_sha256`) |
+| `tools/build_apk.py` | платформа android-37.2, база (`android/launcher` или `../launcher`), значки, `libportprobe.so`, названия лицензий, отметка о лаунчере в квитанции (`launcher.probe_sha256`) |
 
 Сборка (native не пересобирается, библиотека — та же, что в проверенной 0.7.0-touch):
 
@@ -457,7 +457,7 @@ python tools/build_apk.py --library build/pgo-a77/libut3.so --output build/launc
 | `LauncherHooks.migrate` | папки изданий, выбранное издание, ролики, NCF и LAN-адреса из SharedPreferences `launcher` старого лаунчера → `Launch.adopt`; userdata в `/sdcard/HeroesV` не трогается |
 | `GameActivity` | `Launch.attach` первым делом; папка — `launch.folder("game")` (или `--es game` инструментов) → прежний `nativeStart`; `failed` при любом отказе; `starting` перед движком; `firstFrame` там, где был маркер старта; `exiting(0, next)` из `onGameExit` (движок сам вызывает `_exit`, SessionLog видит его код); «Сменить игру» — `Launch.ready` + `openLauncher(…, true)`; «назад» — `OnBackInvokedCallback` |
 | `LauncherHooks.logFile` | the HyperOS tip's log: `<external storage>/HeroesV/<Games.userdata>/homm5.log` (`userdata`, `userdata-hof`, `userdata-vanilla`; the folder of `GameActivity.baseDir()`, built in the hooks because `:launcher` does not load the game's activity); `homm5.1.log` and `homm5.2.log` of the earlier sessions lie beside it |
-| `tools/build_game_apk.py` | `launcher.prepare`, android-37.0, `assets/launcher`, d8 через файл аргументов (список классов длиннее 8191 символа cmd.exe), ключ `build/android/debug.keystore` не создаётся заново |
+| `tools/build_game_apk.py` | `launcher.prepare`, android-37.2, `assets/launcher`, d8 через файл аргументов (список классов длиннее 8191 символа cmd.exe), ключ `build/android/debug.keystore` не создаётся заново |
 
 ### Форматы и версии выбранного рендера
 

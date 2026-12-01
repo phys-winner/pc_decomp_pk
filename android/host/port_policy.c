@@ -107,6 +107,11 @@ int pk_click_hold_up(int down_delivered, uint32_t down_frame, uint32_t now_frame
     return now_frame - down_frame < 2u;
 }
 
+int pk_menu_edge_held(uint32_t stamp, uint32_t logic_now)
+{
+    return logic_now - stamp == 0u;
+}
+
 uint32_t pk_audio_retry_ms(int failures)
 {
     if (failures < 1) return 0;

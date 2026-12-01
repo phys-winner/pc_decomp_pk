@@ -99,7 +99,7 @@ local game inputs and external packaging runtimes; cloning alone is insufficient
 Install Python 3.13, Visual Studio C++ Build Tools with a Windows SDK, a JDK
 (the default is `C:\Portable\jdk-24.0.1`, overridable with `JAVA_HOME`), and:
 
-- Android SDK Build Tools `36.1.0` and platform `android-37.0`.
+- Android SDK Build Tools `37.0.0` and platform `android-37.2`.
 - Android NDK `27.2.12479018`, including its bundled shaderc/glslang sources.
 - Python packages from [requirements.txt](requirements.txt).
 
@@ -163,6 +163,55 @@ Profile-guided builds are optional developer tools (`--pgo-gen`, `--pgo-use`);
 they write to separate directories and require a matching locally trained profile.
 The basic build above does not require one.
 
+### Opt-in library size optimization
+
+The default build output is unchanged. Set `PORT_SIZE_OPT=1` to enable function/data
+sections and linker section GC, with `-z nostart-stop-gc` retaining the import
+shim table. Only the 99 generated translation units (9,710 lifted functions) in
+[config/size-opt-cold.json](config/size-opt-cold.json) switch from `-O2` to `-Oz`;
+all other units, including host, renderer and glslang, retain `-O2`. This mode
+does not enable ICF, LTO, forced outlining, fast-math or PGO code generation,
+and keeps the guest dispatch entries and lifted fallbacks.
+
+```powershell
+$env:PORT_SIZE_OPT = '1'
+python -X utf8 -B tools/build_android.py --jobs 3
+# Restore the default library:
+$env:PORT_SIZE_OPT = '0'
+python -X utf8 -B tools/build_android.py --jobs 3
+```
+
+Unset or `0` does not read the cold manifest and retains the default `-O2`.
+Both modes pass `-mno-outline` only for `generated/painkiller/functions_0008.c`;
+at `-O2` the flag is inert and the default ELF remains byte-identical to the
+frozen control.
+Both modes write `build/android/libpainkiller.so`; changing modes recompiles
+objects through the existing flag-sensitive cache keys. The neighboring JSON
+receipt records the mode and, when enabled, its flags, profile/manifest identity
+and cold counts. The packager is unchanged; this switch configures the native
+library build only.
+
+Disabling the AArch64 machine outliner in this menu unit preserves its call
+sites while retaining outlining savings in the other cold units.
+Without `-mno-outline`, NDK r27 outlines three indirect dispatch sites from
+`sub_0041D970` into a tail-branch helper, violating the host return-PC retention
+contract. This mode remains experimental pending device validation.
+
+The selection is pinned to profile SHA-256
+`bbe78f507a5976ba5bf3e6177358cd0c8d3f93137486b3e832358d184f3e3ae6`:
+every defined `sub_*` in each selected unit was present, every recorded block
+counter was zero, and none was in the top 200 by first recorded block weight.
+That weight is a ranking proxy, not a proven entry count. The profile and game
+inputs are not distributed with the manifest. Opt-in builds reject a missing
+or changed selection and missing or changed selected source bytes; regenerating
+the sources requires a new audit before updating these pins.
+
+Cold in this training run does not mean unused in other levels. Library size
+does not establish APK size, resident memory or CPU performance. Before enabling
+this mode for distribution, verify a real packaged APK on device: startup/JNI,
+menu clicks (including the host return-PC intervals), exception and callback
+execution, and levels outside the training run.
+
 ## Device benchmarks
 
 The development driver can run the game's original `C5L1_Benchmark` camera route.
@@ -185,7 +234,7 @@ latency; this does not measure the complete input-to-speaker delay.
 ## Local publication artifacts
 
 Keep APKs outside Git in `pub/`, following the same convention as the Heroes V port:
-`painkiller-0.2-dev-<first-eight-characters-of-apk-sha256>.apk`, with a neighboring
+`painkiller-0.2.1-dev-<first-eight-characters-of-apk-sha256>.apk`, with a neighboring
 `.apk.sha256` file. The suffix identifies the APK's content, not a Git commit.
 
 After building, PowerShell can produce these artifacts:
@@ -193,7 +242,7 @@ After building, PowerShell can produce these artifacts:
 ```powershell
 New-Item -ItemType Directory -Path pub -Force | Out-Null
 $apkHash = (Get-FileHash build/android/painkiller.apk -Algorithm SHA256).Hash.ToLowerInvariant()
-$apkName = "painkiller-0.2-dev-$($apkHash.Substring(0, 8)).apk"
+$apkName = "painkiller-0.2.1-dev-$($apkHash.Substring(0, 8)).apk"
 Copy-Item -LiteralPath build/android/painkiller.apk -Destination (Join-Path pub $apkName)
 "$apkHash  $apkName" | Set-Content -LiteralPath (Join-Path pub "$apkName.sha256") -Encoding ascii
 ```

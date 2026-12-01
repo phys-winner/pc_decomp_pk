@@ -53,6 +53,8 @@ PKR_VK_INSTANCE(PKR_VK_DECLARE)
 PKR_VK_DEVICE(PKR_VK_DECLARE)
 #undef PKR_VK_DECLARE
 #define FRAMES 2
+/* One slot's occlusion queries. A new pool leaves every index unavailable. */
+enum { PKR_QUERY_SLICE = 1024 };
 
 /* ---------------------------------------------------------------- memory */
 typedef struct vk_mem { VkDeviceMemory mem; VkDeviceSize offset, size; int block; uint8_t *map; } vk_mem;
@@ -457,6 +459,46 @@ static void reset_bound_state(void)
 static VkCommandBuffer pre_cb(void) { return V.slots[V.cur].pre; }
 static VkCommandBuffer main_cb(void) { return V.slots[V.cur].main; }
 
+/* PKR_QUERY_SPAN_BEGIN */
+/* `used[slot]` is how many of that slot's queries the next begin must reset:
+   the whole slice after the pool is created or replaced, then only the
+   indices that slot began. No pool clears the counts. A zero count must not
+   become a vkCmdResetQueryPool (queryCount 0 is invalid). */
+static void query_pool_arm(uint32_t *used, int slots, int have_pool)
+{
+    uint32_t count = have_pool ? (uint32_t)PKR_QUERY_SLICE : 0u;
+    for (int i = 0; i < slots; ++i) used[i] = count;
+}
+
+static uint32_t query_slot_reset(uint32_t *used, int slot, uint32_t *first)
+{
+    uint32_t count = used[slot];
+    *first = (uint32_t)slot * (uint32_t)PKR_QUERY_SLICE;
+    used[slot] = 0;
+    return count;
+}
+
+/* A failed vkCreateQueryPool leaves a null handle. Begin must not record
+   against it, and a serial left by an older pool must not wait on completed. */
+static int query_begin_ok(int have_pool, uint32_t used)
+{
+    return have_pool && used < (uint32_t)PKR_QUERY_SLICE;
+}
+
+static void query_clear_stale(uint32_t *serial, int *active)
+{
+    *serial = 0u;
+    *active = 0;
+}
+
+static int query_result_no_pool(uint32_t *serial, int *active, int *visible)
+{
+    query_clear_stale(serial, active);
+    *visible = 1;
+    return 1;
+}
+/* PKR_QUERY_SPAN_END */
+
 static void slot_begin(void)
 {
     vk_slot *s = &V.slots[V.cur];
@@ -467,9 +509,11 @@ static void slot_begin(void)
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(s->pre, &bi);
     vkBeginCommandBuffer(s->main, &bi);
-    /* Each slot owns half of the query pool; its queries restart every frame. */
-    vkCmdResetQueryPool(s->pre, V.qpool, (uint32_t)V.cur * 1024u, 1024u);
-    V.qnext[V.cur] = 0;
+    /* This slot's fence has already been waited. Reset only queries it began.
+       The rest of the slice is still reset from the pool's first full reset. */
+    uint32_t qfirst = 0;
+    uint32_t qcount = query_slot_reset(V.qnext, V.cur, &qfirst);
+    if (qcount && V.qpool) vkCmdResetQueryPool(s->pre, V.qpool, qfirst, qcount);
     reset_bound_state();
 }
 
@@ -1158,9 +1202,11 @@ static void pass_end(void)
 {
     if (!V.pass_active) return;
     if (open_query) {
-        vkCmdEndQuery(main_cb(), V.qpool, open_query->index);
+        if (V.qpool) {
+            vkCmdEndQuery(main_cb(), V.qpool, open_query->index);
+            open_query->split = 1;
+        } else query_clear_stale(&open_query->serial, &open_query->active);
         open_query->active = 0;
-        open_query->split = 1;
         open_query = NULL;
     }
     vkCmdEndRenderPass(main_cb());
@@ -2321,12 +2367,20 @@ static void *vk_query_create(pkr_device *d) { (void)d; return calloc(1, sizeof(v
 static void vk_query_begin(pkr_device *d, pkr_query *q)
 {
     vk_query *vq = (vk_query *)q->backend;
-    if (!V.ready || !vq || V.qnext[V.cur] >= 1024) return;
+    if (!V.ready || !vq || !query_begin_ok(V.qpool != VK_NULL_HANDLE, V.qnext[V.cur])) {
+        /* Drop a serial from a pool that no longer exists. Do not Begin/End. */
+        if (!V.qpool) {
+            if (vq) query_clear_stale(&vq->serial, &vq->active);
+            if (open_query && open_query != vq) query_clear_stale(&open_query->serial, &open_query->active);
+            open_query = NULL;
+        }
+        return;
+    }
     vk_target t;
     target_select(d, &t);
     if (!V.pass_active) pass_begin(&t, 0, NULL, NULL);
     if (open_query) { vkCmdEndQuery(main_cb(), V.qpool, open_query->index); open_query->active = 0; }
-    vq->index = (uint32_t)V.cur * 1024u + V.qnext[V.cur]++;
+    vq->index = (uint32_t)V.cur * (uint32_t)PKR_QUERY_SLICE + V.qnext[V.cur]++;
     vq->serial = V.serial;
     vq->active = 1; vq->split = 0;
     vkCmdBeginQuery(main_cb(), V.qpool, vq->index, 0);
@@ -2337,7 +2391,13 @@ static void vk_query_end(pkr_device *d, pkr_query *q)
 {
     (void)d;
     vk_query *vq = (vk_query *)q->backend;
-    if (!vq || !vq->active) return;
+    if (!vq) return;
+    if (!V.qpool) {
+        query_clear_stale(&vq->serial, &vq->active);
+        if (open_query == vq) open_query = NULL;
+        return;
+    }
+    if (!vq->active) return;
     if (open_query == vq && V.pass_active) vkCmdEndQuery(main_cb(), V.qpool, vq->index);
     if (open_query == vq) open_query = NULL;
     vq->active = 0;
@@ -2347,7 +2407,12 @@ static int vk_query_result(pkr_device *d, pkr_query *q, int *visible)
 {
     (void)d;
     vk_query *vq = (vk_query *)q->backend;
-    if (!vq || !vq->serial) { *visible = 1; return 1; }
+    if (!vq) { *visible = 1; return 1; }
+    if (!V.qpool) {
+        vq->split = 0;
+        return query_result_no_pool(&vq->serial, &vq->active, visible);
+    }
+    if (!vq->serial) { *visible = 1; return 1; }
     if (vq->serial > V.completed) return 0;
     uint32_t value = 0;
     VkResult r = vkGetQueryPoolResults(V.dev, V.qpool, vq->index, 1, sizeof value, &value, sizeof value, 0);
@@ -2499,15 +2564,17 @@ static int present_init(VkFormat format)
     ci.stageCount = 2; ci.pStages = st; ci.pVertexInputState = &vi; ci.pInputAssemblyState = &ia;
     ci.pViewportState = &vp; ci.pRasterizationState = &rs; ci.pMultisampleState = &ms; ci.pColorBlendState = &cb;
     ci.pDynamicState = &dy; ci.layout = V.present_layout; ci.renderPass = V.present_rp;
+    /* Same constant for both variants. Identity uses present_pipe and must
+       decode on an sRGB target too, or the store encodes the sample twice. */
+    VkBool32 srgb = format == VK_FORMAT_R8G8B8_SRGB || format == VK_FORMAT_B8G8R8_SRGB ||
+        format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_B8G8R8A8_SRGB ||
+        format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
+    VkSpecializationMapEntry entry = { 0, 0, sizeof srgb };
+    VkSpecializationInfo spec = { 1, &entry, sizeof srgb, &srgb };
+    st[1].pSpecializationInfo = &spec;
     VkResult r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &V.present_pipe);
     if (r == VK_SUCCESS) {
-        VkBool32 srgb = format == VK_FORMAT_R8G8B8_SRGB || format == VK_FORMAT_B8G8R8_SRGB ||
-            format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_B8G8R8A8_SRGB ||
-            format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
-        VkSpecializationMapEntry entry = { 0, 0, sizeof srgb };
-        VkSpecializationInfo spec = { 1, &entry, sizeof srgb, &srgb };
         st[1].module = gamma_fs;
-        st[1].pSpecializationInfo = &spec;
         ci.layout = V.gamma_layout;
         r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &V.gamma_pipe);
     }
@@ -3057,8 +3124,13 @@ static int vk_init(pkr_device *d)
         vkCreateSemaphore(V.dev, &si, NULL, &s->acquire);
     }
     VkQueryPoolCreateInfo qpi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
-    qpi.queryType = VK_QUERY_TYPE_OCCLUSION; qpi.queryCount = 1024u * FRAMES;
-    vkCreateQueryPool(V.dev, &qpi, NULL, &V.qpool);
+    qpi.queryType = VK_QUERY_TYPE_OCCLUSION; qpi.queryCount = (uint32_t)PKR_QUERY_SLICE * FRAMES;
+    /* Queries are optional. A null pool stays unused; init itself continues. */
+    open_query = NULL;
+    if (vkCreateQueryPool(V.dev, &qpi, NULL, &V.qpool) != VK_SUCCESS) V.qpool = VK_NULL_HANDLE;
+    /* Overwrites any previous counts, including after vk_init's memset or a
+       replaced pool: every slot's first begin resets the whole slice. */
+    query_pool_arm(V.qnext, FRAMES, V.qpool != VK_NULL_HANDLE);
     if (!ring_create(&V.uniforms, 16u << 20, 1u << 20, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, 64u << 10) ||
         !ring_create(&V.staging, 64u << 20, 8u << 20, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0)) {
         LOGVK("ring buffers failed");

@@ -5,10 +5,17 @@
 #include "host.h"
 #include "input.h"
 #include "port_policy.h"
+#include "hud_boss.h"
 /* The native renderer's present counter (pkr_device.c). */
 extern int pkr_frame_live(void);
 extern uint32_t pkr_frame_now(void);
 extern int pk_port_state(void);
+
+/* Linked for the native boss-health call site inserted by the lifter. */
+void pk_hud_fit_boss_quad(float *x, float *width, float screen_w, float screen_h)
+{
+    pk_hud_fit_boss_apply(x, width, screen_w, screen_h);
+}
 #include <math.h>
 #ifdef UT3_ANDROID_APP
 #include <jni.h>
@@ -21,9 +28,11 @@ static int cursor_clip_active;
 static int32_t cursor_clip[4];
 static int pointer_seen;
 static uint64_t pointer_moved_ns;
-/* The frame of the last pointer warp: the engine's menu highlights the item under the
- * cursor in its own tick, and a press in that same frame went to the old item (the first
- * tap only highlighted, a second tap clicked). */
+/* Logic-tick stamp of the last pointer warp (pk_menu_logic_tick). Render latches
+ * hover on a different Tick from the click edges. A same-pixel warp still
+ * refreshes this. Each queued button copies it under input_lock; a later warp,
+ * including the pointer-up warp Java sends at the same pixel, does not rewrite
+ * that copy. */
 static uint32_t warp_frame;
 static uint8_t vk_down[256], vk_toggle[256];
 static uint8_t dik_down[256];
@@ -104,7 +113,7 @@ static uint32_t sdl_warp_serial;
 static int sdl_warp_x, sdl_warp_y, sdl_warp_dx, sdl_warp_dy;
 #ifdef CRASHDAY_ANDROID_APP
 typedef struct { uint32_t serial, x, y; } crashday_motion_event;
-/* frame: the frame of the last cursor warp before this press. */
+/* frame: pk_menu_logic_tick copied from warp_frame at queue time. */
 typedef struct { uint32_t serial, epoch, frame; uint8_t button, down; } crashday_button_event;
 typedef struct { uint32_t serial, epoch; int delta; } crashday_wheel_event;
 static crashday_motion_event motion_queue[256];
@@ -641,12 +650,13 @@ void void_input_mouse_warp(int x, int y)
     cursor_x = x < 0 ? 0 : x >= screen_w ? screen_w - 1 : x;
     cursor_y = y < 0 ? 0 : y >= screen_h ? screen_h - 1 : y;
     int dx = cursor_x - old_x, dy = cursor_y - old_y;
-    if (dx || dy) {
-        pointer_moved_ns = void_monotonic_ns();
 #ifdef CRASHDAY_ANDROID_APP
-        warp_frame = pkr_frame_now();
+    /* Refresh on a zero delta too. The queued down already holds its own stamp,
+     * so the pointer-up warp cannot postpone it. The next down copies this. */
+    warp_frame = pk_menu_logic_tick();
 #endif
-    }
+    if (dx || dy)
+        pointer_moved_ns = void_monotonic_ns();
     pointer_seen = 1;
     /* Painkiller's menus take the cursor from mouse messages (DIInputSystem::UpdateMousePosition
      * runs on them): without WM_MOUSEMOVE the first press after a warp still saw the old
@@ -992,7 +1002,8 @@ void void_input_pump(void)
     uint32_t video = MEM32(0x870268u);
     /* Painkiller: the engine's own screens own the pointer (pk_port.c); Crashday's scene
      * reader looked at addresses that mean nothing here. A release waits only for the
-     * press to be seen for a tick (pk_click_hold_up). */
+     * press to be seen on a later logic tick (pk_menu_edge_held). Presents do not
+     * release a menu edge. World mode (pk_port_state()==0) does not wait. */
     extern int pk_port_state(void);
     int pointing_menu = pk_port_state() != 0;
     int ui_buttons = 0;
@@ -1025,6 +1036,8 @@ void void_input_pump(void)
         motion_inflight = 0;
     }
     static uint32_t delivered_buttons, down_frame[8], down_epoch[8], up_frame[8], up_epoch[8];
+    static uint32_t down_logic[8], up_logic[8];
+    uint32_t logic = pk_menu_logic_tick();
     while (button_count && button_queue[button_head].serial <= motion_ack) {
         crashday_button_event event = button_queue[button_head];
         if (event.epoch != __atomic_load_n(&android_input_epoch, __ATOMIC_ACQUIRE)) {
@@ -1033,14 +1046,19 @@ void void_input_pump(void)
             continue;
         }
         uint32_t bit = 1u << event.button;
-        /* A press waits until the menu has had a tick with the warped cursor. */
-        if (pointing_menu && event.down && pkr_frame_live() && pkr_frame_now() - event.frame < 2) break;
+        /* Down waits until a Tick entry has happened since the warp stamp copied
+         * into the event. Up waits for a later entry than that down. The next
+         * down waits for a later entry than the previous up. Presents are not
+         * consulted. ui_buttons is 0, so it does not order two menu taps. */
+        if (pointing_menu && event.down && pk_menu_edge_held(event.frame, logic)) break;
+        if (pointing_menu && event.down && up_epoch[event.button] == event.epoch &&
+            pk_menu_edge_held(up_logic[event.button], logic)) break;
         /* The UI must observe release before another press, including queued swipe steps. */
         if (event.down && ui_buttons && pkr_frame_live() && up_epoch[event.button] == event.epoch &&
             up_frame[event.button] == pkr_frame_now()) break;
         if (!event.down && (delivered_buttons & bit) && down_epoch[event.button] == event.epoch &&
             ((ui_buttons && event.button < 2 && (!(MEM32(0x926A28u) & bit) || !(observed_buttons & bit))) ||
-             (pointing_menu && pkr_frame_live() && pk_click_hold_up(1, down_frame[event.button], pkr_frame_now())))) break;
+             (pointing_menu && pk_menu_edge_held(down_logic[event.button], logic)))) break;
         mouse_button_locked(event.button, event.down);
         int engine_click = event.button <= 2;
         int engine_down = event.down != 0;
@@ -1052,11 +1070,13 @@ void void_input_pump(void)
         }
         if (!event.down && (delivered_buttons & bit) && down_epoch[event.button] == event.epoch) {
             up_frame[event.button] = pkr_frame_now();
+            up_logic[event.button] = logic;
             up_epoch[event.button] = event.epoch;
         }
         if (event.down) {
             delivered_buttons |= bit;
             down_frame[event.button] = pkr_frame_now();
+            down_logic[event.button] = logic;
             down_epoch[event.button] = event.epoch;
         } else {
             down_epoch[event.button] = 0;
