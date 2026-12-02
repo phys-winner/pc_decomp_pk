@@ -28,3 +28,22 @@ def test_missing_certificate_fails_publication():
     with patch.object(manifest, "tool", side_effect=lambda tools, name: name), patch.object(manifest, "run", side_effect=[badging, signature]):
         with pytest.raises(ValueError, match="could not verify and identify"):
             manifest.apk_facts("release.apk", Path("tools"))
+
+
+@pytest.mark.parametrize("listed_ids,latest_id,expected", [([1], 2, [2, 1]), ([2, 1], 2, [2, 1])])
+def test_latest_release_survives_stale_listing(listed_ids, latest_id, expected):
+    import io
+    import json
+    responses = [io.BytesIO(json.dumps([{"id": i} for i in listed_ids]).encode()),
+                 io.BytesIO(json.dumps({"id": latest_id}).encode())]
+    with patch.object(manifest.urllib.request, "urlopen", side_effect=responses):
+        found = manifest.releases("owner/repo", None)
+    assert [release["id"] for release in found] == expected
+
+
+def test_releases_without_latest():
+    import io
+    import urllib.error
+    missing = urllib.error.HTTPError("https://api.github.com/latest", 404, "Not Found", {}, None)
+    with patch.object(manifest.urllib.request, "urlopen", side_effect=[io.BytesIO(b"[]"), missing]):
+        assert manifest.releases("owner/repo", None) == []

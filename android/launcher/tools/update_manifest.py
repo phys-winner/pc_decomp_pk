@@ -49,8 +49,18 @@ def releases(repo, token):
             batch = json.load(r)
         found += batch
         if len(batch) < 100:
-            return found
+            break
         page += 1
+    # GitHub can expose a newly published latest release before its paginated list.
+    try:
+        with urllib.request.urlopen(request(f"{API}/repos/{repo}/releases/latest", token), timeout=60) as r:
+            latest = json.load(r)
+    except urllib.error.HTTPError as failure:
+        if failure.code != 404:
+            raise
+    else:
+        found = [latest] + [release for release in found if release["id"] != latest["id"]]
+    return found
 
 
 def build_tools(explicit):
