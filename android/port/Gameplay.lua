@@ -94,6 +94,16 @@ local function keepDemonGun()
 	end
 end
 
+-- A synchronous load can finish between screen-state polls. NewLevel is also
+-- used by save restoration, so invalidate the touch epoch before either path.
+if PortMenu and Game and Game.NewLevel and not PortMenu.AutoJumpNewLevel then
+	PortMenu.AutoJumpNewLevel = Game.NewLevel
+	function Game:NewLevel(name, map, wpm, scale)
+		PortMenu:Send("autojump_reset")
+		return PortMenu.AutoJumpNewLevel(self, name, map, wpm, scale)
+	end
+end
+
 if PortMenu and Game and not PortMenu.GameTick then
 	PortMenu.GameTick = Game.Tick
 	-- Keep the slot selectable if a mod substitutes a weapon with another name.
@@ -101,6 +111,12 @@ if PortMenu and Game and not PortMenu.GameTick then
 	function Game:Tick(delta)
 		PortMenu.GameTick(self, delta)
 		keepDemonGun()
+		-- Optional QA observation of actual physics jumps, separate from input edges.
+		if PortValues and PortValues.autoJumpDebug == 1 and Player and Player._Entity then
+			local jumped = ENTITY.PO_JumpedInLastAction(Player._Entity)
+			if jumped and not PortMenu.qaJumped then PortMenu:Send("qa_jump") end
+			PortMenu.qaJumped = jumped
+		end
 		local status = 0
 		if self.LevelStarted and Player and Player._Entity and not Player._died then
 			status = 16384

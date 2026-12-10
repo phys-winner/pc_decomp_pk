@@ -234,7 +234,7 @@ latency; this does not measure the complete input-to-speaker delay.
 ## Local publication artifacts
 
 Keep APKs outside Git in `pub/`, following the same convention as the Heroes V port:
-`painkiller-0.2.1-dev-<first-eight-characters-of-apk-sha256>.apk`, with a neighboring
+`painkiller-1.0.0-release-<first-eight-characters-of-apk-sha256>.apk`, with a neighboring
 `.apk.sha256` file. The suffix identifies the APK's content, not a Git commit.
 
 After building, PowerShell can produce these artifacts:
@@ -242,7 +242,7 @@ After building, PowerShell can produce these artifacts:
 ```powershell
 New-Item -ItemType Directory -Path pub -Force | Out-Null
 $apkHash = (Get-FileHash build/android/painkiller.apk -Algorithm SHA256).Hash.ToLowerInvariant()
-$apkName = "painkiller-0.2.1-dev-$($apkHash.Substring(0, 8)).apk"
+$apkName = "painkiller-1.0.0-release-$($apkHash.Substring(0, 8)).apk"
 Copy-Item -LiteralPath build/android/painkiller.apk -Destination (Join-Path pub $apkName)
 "$apkHash  $apkName" | Set-Content -LiteralPath (Join-Path pub "$apkName.sha256") -Encoding ascii
 ```

@@ -23,6 +23,9 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 int pk_port_state(void);
 void pk_weapon_fov_set(int degrees);
@@ -157,6 +160,50 @@ static uint32_t touch_shown, touch_ui_shown; /* latched bits a reader already sa
 static uint32_t touch_removed, touch_ui_removed; /* bits the game consumed (RemoveAction): until released */
 static int touch_button;                     /* pointer screens: the left button is down */
 static uint32_t touch_logged;
+static int autojump_mode, autojump_active, autojump_pulse, autojump_single;
+static int autojump_debug, autojump_previous;
+static unsigned autojump_edges;
+
+/* touch_lock protects both the UI command and the game-tick pulse. */
+static void autojump_set_locked(int active, const char *reason)
+{
+    if (autojump_active != active) {
+        autojump_active = active;
+        void_log("[port] autojump mode=%d active=%d reason=%s", autojump_mode, active, reason);
+    }
+}
+
+JNIEXPORT jboolean JNICALL Java_org_painkiller_port_GameActivity_nativeAutoJump(JNIEnv *env, jclass type,
+    jint mode, jint command)
+{
+    (void)env; (void)type;
+    pthread_mutex_lock(&touch_lock);
+    if (mode < 0 || mode > 2) mode = 0;
+    if (mode != autojump_mode) {
+        autojump_mode = mode;
+        autojump_active = autojump_pulse = autojump_single = 0;
+        void_log("[port] autojump mode=%d active=0 reason=mode", mode);
+    }
+    if (command >= 0) {
+        int active = command == 1 && mode && (touch_context & 3) == MODE_WORLD;
+        int was_active = autojump_active;
+        autojump_set_locked(active, command == 2 ? "tap" : command == 1 ? "gesture" : "release");
+        if (command == 2) {
+            // Always insert a release tick before the disabling tap's single press.
+            autojump_pulse = 0;
+            if (was_active) autojump_single = 2;
+        } else if (active && mode == 2 && !was_active) {
+            // Preserve even a down/up pair delivered before the next game tick.
+            autojump_single = 2;
+        } else if (!active) {
+            if (mode != 2) autojump_single = 0;
+            autojump_pulse = 0;
+        }
+    }
+    int active = autojump_active;
+    pthread_mutex_unlock(&touch_lock);
+    return active ? JNI_TRUE : JNI_FALSE;
+}
 
 /* Two swipes or taps can finish between game ticks. A bit latch would merge them, or
  * present opposite directions together. Only the game thread advances this FIFO. */
@@ -260,6 +307,8 @@ static void source_clear_locked(int source)
     src_button[source] = 0;
     src_rest_x[source] = src_rest_y[source] = 0;
     if (source == SRC_TOUCH) {
+        autojump_set_locked(0, "reset");
+        autojump_single = autojump_pulse = 0;
         weapon_head = weapon_count = 0;
         weapon_active = 0;
         weapon_seen = weapon_removed = 0;
@@ -367,11 +416,29 @@ uint32_t pk_menu_logic_tick(void)
 int pk_inp_tick(void)
 {
     __atomic_add_fetch(&menu_logic_tick, 1, __ATOMIC_RELEASE);
+    int debug = autojump_debug;
+#ifdef __ANDROID__
+    if (!(menu_logic_tick % 60)) {
+        char value[PROP_VALUE_MAX];
+        debug = __system_property_get("debug.pk.autojumplog", value) > 0 && value[0] == '1';
+    }
+#endif
     pthread_mutex_lock(&touch_lock);
+    autojump_debug = debug;
     weapon_tick_locked();
     touch_latch &= ~touch_shown;
     touch_ui_latch &= ~touch_ui_shown;
     touch_shown = touch_ui_shown = 0;
+    if (autojump_single) {
+        autojump_pulse = autojump_single == 1;
+        --autojump_single;
+    } else autojump_pulse = autojump_active ? !autojump_pulse : 0;
+    if (autojump_pulse) touch_removed &= ~A_JUMP;
+    int jump = autojump_active || autojump_single || autojump_pulse ? autojump_pulse :
+        !!((touch_actions | touch_latch) & ~touch_removed & A_JUMP);
+    if (jump && !autojump_previous && autojump_debug)
+        void_log("[port] autojump edge=%u tick=%u", ++autojump_edges, menu_logic_tick);
+    autojump_previous = jump;
     pthread_mutex_unlock(&touch_lock);
     return 0;   /* the original tick runs */
 }
@@ -390,6 +457,8 @@ void pk_inp_before(void)
     if (!input) return;
     pthread_mutex_lock(&touch_lock);
     uint32_t a = (touch_actions | touch_latch) & ~touch_removed;
+    if (autojump_active || autojump_single || autojump_pulse)
+        a = (a & ~A_JUMP) | (autojump_pulse ? A_JUMP : 0);
     uint32_t u = (touch_ui | touch_ui_latch) & ~touch_ui_removed;
     if (!weapon_removed) a |= weapon_active;
     weapon_seen = 1;
@@ -622,6 +691,19 @@ void pk_port_command(const char *name)
         clean[n] = c;
     }
     clean[n] = 0;
+    if (!strcmp(clean, "autojump_reset")) {
+        /* Lua's NewLevel also covers synchronous loads with no message-pump tick. */
+        pthread_mutex_lock(&touch_lock);
+        int button = touch_clear_locked();
+        __atomic_store_n(&touch_context, touch_context + 4, __ATOMIC_RELEASE);
+        if (button) void_input_mouse_button(0, 0);
+        pthread_mutex_unlock(&touch_lock);
+        return;
+    }
+    if (!strcmp(clean, "qa_jump")) {
+        if (autojump_debug) void_log("[port] autojump physics-jump tick=%u", pk_menu_logic_tick());
+        return;
+    }
     if (!strncmp(clean, "view_weapon/", 12)) {
         char *end;
         long fov = strtol(clean + 12, &end, 10);
@@ -658,8 +740,15 @@ void pk_port_command(const char *name)
         char *end;
         unsigned long status = strtoul(clean + 7, &end, 10);
         unsigned long allowed = PLAYER_WEAPONS | PLAYER_ZOOM_CAPABLE | PLAYER_ZOOMED | PLAYER_CHEATS | PLAYER_IN_LEVEL;
-        if (end != clean + 7 && !*end && !(status & ~allowed))
-            __atomic_store_n(&pk_player_status, (uint32_t)status, __ATOMIC_RELEASE);
+        if (end != clean + 7 && !*end && !(status & ~allowed)) {
+            uint32_t previous = __atomic_exchange_n(&pk_player_status, (uint32_t)status, __ATOMIC_ACQ_REL);
+            if ((previous & PLAYER_IN_LEVEL) && !(status & PLAYER_IN_LEVEL)) {
+                pthread_mutex_lock(&touch_lock);
+                touch_clear_locked();
+                __atomic_store_n(&touch_context, touch_context + 4, __ATOMIC_RELEASE);
+                pthread_mutex_unlock(&touch_lock);
+            }
+        }
         return;
     }
     pthread_mutex_lock(&port_lock);
@@ -719,6 +808,11 @@ void pk_port_prepare(const char *data_dir)
     memcpy(values, port_values, sizeof values);
     pthread_mutex_unlock(&port_lock);
     fputs("-- Written by the port at start; the rest is android/port/Port.lua.\nPortValues = {", f);
+#ifdef __ANDROID__
+    char jump_debug[PROP_VALUE_MAX];
+    if (__system_property_get("debug.pk.autojumplog", jump_debug) > 0 && jump_debug[0] == '1')
+        fputs(" autoJumpDebug = 1,", f);
+#endif
     for (char *line = strtok(values, "\n"); line; line = strtok(NULL, "\n")) {
         char *eq = strchr(line, '=');
         if (!eq) continue;

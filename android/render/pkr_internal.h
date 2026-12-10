@@ -253,6 +253,8 @@ typedef struct pkr_device {
     uint32_t hwclass;
     uint32_t max_stages, max_textures, max_anisotropy;
     uint32_t bb_width, bb_height;     /* the back buffer the engine sees (logical size) */
+    uint32_t view_w, view_h;          /* the frame layout scaled onto the back buffer: bb size, or the guest's
+                                         larger stale frame size after a mode change (pkr_frame_layout) */
     uint32_t render_percent;          /* world render scale */
     uint32_t samples;                 /* back buffer MSAA */
     int bc_formats;                   /* PKR_BC1/2/3 bits: the DXT formats the backend samples directly, each
@@ -514,6 +516,7 @@ void pkr_scene_dimensions(const pkr_device *d, uint32_t *w, uint32_t *h);
 /* FSR1 shared by the backends (pkr_fsr.c) */
 int pkr_fsr_world(void);
 int pkr_fsr_ui(void);
+void pkr_frame_layout(pkr_device *d);
 void pkr_fsr_note(int ready);
 int pkr_upscaler_status(void);
 void pkr_fsr_constants(uint32_t sw, uint32_t sh, uint32_t dw, uint32_t dh, uint32_t easu[16], uint32_t rcas[4]);

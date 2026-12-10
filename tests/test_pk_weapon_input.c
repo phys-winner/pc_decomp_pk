@@ -90,6 +90,69 @@ int main(void)
     pk_port_command("player/16384");
     packet(T_NEXT); packet(0);
     pk_inp_tick(); check_actions(0, 0);
-    puts("PASS semantic switching FIFO, repeated edges, release, held fire, INP removal, empty inventory and cancellation");
+    packet(0);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 1);
+    for (int i = 0; i < 6; ++i) {
+        pk_inp_tick();
+        check_actions(i % 2 == 0 ? A_JUMP : 0, A_JUMP);
+    }
+    /* A disabling tap inserts a release even when the previous pulse was on. */
+    pk_inp_tick(); check_actions(A_JUMP, A_JUMP);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 2);
+    pk_inp_tick(); check_actions(0, 0);
+    pk_inp_tick(); check_actions(A_JUMP, A_JUMP);
+    pk_inp_tick(); check_actions(0, 0);
+    pk_inp_tick(); check_actions(0, 0);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 2, 1);
+    pk_inp_tick(); check_actions(0, 0);
+    pk_inp_tick(); check_actions(A_JUMP, 0);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 2, 0);
+    pk_inp_tick(); check_actions(0, 0);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 1);
+    touch_context_update(PK_STATE_MENU);
+    assert(!autojump_active && !autojump_pulse);
+    touch_context_update(0);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 1);
+    pk_port_command("player/0");
+    assert(!autojump_active && !autojump_pulse);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 1);
+    uint64_t before_load = touch_context;
+    pk_port_command("autojump_reset");
+    assert(!autojump_active && !autojump_pulse && touch_context != before_load);
+    /* Stale disable after reset must not re-arm. */
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 2);
+    assert(!autojump_single && !autojump_pulse);
+    pk_inp_tick(); check_actions(0, 0);
+    /* Disable an open high pulse before any reader samples it. */
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 1);
+    pk_inp_tick(); assert(autojump_pulse);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 2);
+    check_actions(0, 0);
+    pk_inp_tick(); check_actions(0, 0);
+    pk_inp_tick(); check_actions(A_JUMP, A_JUMP);
+    pk_inp_tick(); check_actions(0, 0);
+    /* Pad hold must not flatten low ticks or erase another source's latch. */
+    src_world[SRC_PAD] = A_JUMP;
+    sources_update_locked();
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 1);
+    for (int i = 0; i < 6; ++i) {
+        pk_inp_tick(); check_actions(i % 2 == 0 ? A_JUMP : 0, A_JUMP);
+    }
+    touch_latch |= A_JUMP;
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 1, 2);
+    assert(touch_latch & A_JUMP);
+    pk_inp_tick(); check_actions(0, 0);
+    pk_inp_tick(); check_actions(A_JUMP, A_JUMP);
+    src_world[SRC_PAD] = 0;
+    sources_update_locked();
+    pk_inp_tick(); check_actions(0, 0);
+    /* Hold down/up with no intervening tick still produces one edge. */
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 2, 1);
+    Java_org_painkiller_port_GameActivity_nativeAutoJump(NULL, NULL, 2, 0);
+    pk_inp_tick(); check_actions(0, 0);
+    pk_inp_tick(); check_actions(A_JUMP, A_JUMP);
+    pk_inp_tick(); check_actions(0, 0);
+    pk_inp_tick(); check_actions(0, 0);
+    puts("PASS switching FIFO and autojump: repeat after consumption, disable single edge, hold release, menu and death reset");
     return 0;
 }

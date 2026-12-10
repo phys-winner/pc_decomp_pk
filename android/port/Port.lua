@@ -74,6 +74,7 @@ Cfg.PortWeaponButtons = flag("weaponButtons", true)
 Cfg.PortHudScale = value("hudScale", 100)
 Cfg.PortPlayerFov = value("playerFov", 0)
 Cfg.PortWeaponFov = value("weaponFov", 0)
+Cfg.PortAutoJump = value("autoJump", 0)
 Cfg.PortGyroMode = value("gyroMode", 0)
 Cfg.PortGyroPct = value("gyroPct", 100)
 Cfg.PortCheats = flag("cheats", false)
@@ -102,7 +103,7 @@ local keys = {
 	{ "weaponTap", "PortWeaponTap" }, { "weaponWheel", "PortWeaponWheel" },
 	{ "weaponSwipe", "PortWeaponSwipe" }, { "weaponButtons", "PortWeaponButtons" },
 	{ "hudScale", "PortHudScale" }, { "playerFov", "PortPlayerFov" }, { "weaponFov", "PortWeaponFov" },
-	{ "gyroMode", "PortGyroMode" }, { "gyroPct", "PortGyroPct" }, { "cheats", "PortCheats" },
+	{ "autoJump", "PortAutoJump" }, { "gyroMode", "PortGyroMode" }, { "gyroPct", "PortGyroPct" }, { "cheats", "PortCheats" },
 }
 
 function PortMenu:Apply()
@@ -878,6 +879,15 @@ PortAdvancedOptions = {
 			"Gyroskop-Empfindlichkeit", "Sensibilité du gyroscope", "Sensibilità giroscopio", "Sensibilidad del giroscopio", "Citlivost gyroskopu", "Czułość żyroskopu"), desc = "", option = "PortGyroPct", minValue = 10, maxValue = 300, x = 140, y = 365, action = "" },
 		Cheats = { type = MenuItemTypes.Checkbox, text = L("Enable cheats", "Разрешить читы",
 			"Cheats erlauben", "Activer les codes de triche", "Abilita i trucchi", "Activar trucos", "Povolit cheaty", "Włącz kody"), desc = "", option = "PortCheats", valueOn = true, valueOff = false, x = -1, y = 425, action = "", align = MenuAlign.Left },
+		AutoJump = { type = MenuItemTypes.TextButtonEx, text = L("Auto-jump", "Автопрыжок",
+			"Automatisch springen", "Saut automatique", "Salto automatico", "Salto automático", "Automatické skákání", "Automatyczne skakanie"),
+			desc = L("Double tap toggles repeat; tap again to stop. Hold repeats while pressed.", "Двойной тап включает повтор; тап выключает. Удержание повторяет прыжки, пока нажата кнопка.",
+				"Doppeltippen schaltet Wiederholen ein; Tippen stoppt. Halten wiederholt beim Drücken.", "Deux appuis activent le saut répété ; un appui l’arrête. Maintenir répète pendant l’appui.", "Tocca due volte per ripetere; tocca per fermare. Tieni premuto per ripetere durante la pressione.", "Dos toques activan la repetición; otro la detiene. Mantener repite mientras pulsas.", "Dvojité klepnutí zapne opakování; další je vypne. Podržení opakuje skoky při stisku.", "Podwójne stuknięcie włącza powtarzanie; kolejne wyłącza. Przytrzymanie powtarza skoki podczas naciskania."),
+			option = "PortAutoJump", values = { 0, 1, 2 }, visible = {
+				L("Off", "Нет", "Aus", "Désactivé", "No", "No", "Vypnuto", "Wył."),
+				L("Double tap", "Двойной тап", "Doppeltippen", "Deux appuis", "Doppio tocco", "Doble toque", "Dvojité klepnutí", "Podwójne stuknięcie"),
+				L("Hold", "Удержание", "Halten", "Maintenir", "Tieni premuto", "Mantener", "Podržení", "Przytrzymanie") },
+			x = -1, y = 485, action = "", align = MenuAlign.Left },
 	}
 }
 
@@ -935,7 +945,7 @@ PortAdvancedOptions.items.WeaponControls = {
 		"Waffenwechsel", "Changement d’arme", "Cambio arma", "Cambio de arma", "Přepínání zbraní", "Zmiana broni"),
 	desc = L("Choose what taps, holds and swipes do during play", "Выберите действия для касания, удержания и жестов",
 		"Legt fest, was Antippen, Halten und Wischen im Spiel tun.", "Choisissez l’action des appuis courts, longs et des glissements en jeu.", "Scegli l’azione di tocchi, pressioni prolungate e scorrimenti in gioco.", "Elige qué hacen los toques, las pulsaciones largas y los deslizamientos.", "Zvolte akce pro klepnutí, podržení a přejetí během hry.", "Wybierz działanie dotknięć, przytrzymań i przesunięć w grze."),
-	x = -1, y = 485, action = saveOptions .. "PainMenu:ActivateScreen(PortWeaponOptions)",
+	x = -1, y = 545, action = saveOptions .. "PainMenu:ActivateScreen(PortWeaponOptions)",
 }
 
 PortOptions.items.Advanced = {

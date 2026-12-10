@@ -1062,6 +1062,28 @@ int void_ro_pread(int slot, void *dst, size_t n, int64_t logical)
     return failed ? -1 : (int)got;
 }
 
+/* Retry through an independent descriptor; never disturb the cache descriptor.
+ * Keep the guest lock: the caller may repair a shared guest source buffer. */
+int void_ro_fresh_pread(int slot, void *dst, size_t n, int64_t absolute)
+{
+    if (!dst || absolute < 0 || slot < 0 || slot >= RO_SLOTS) return -1;
+    pthread_mutex_lock(&ro_lock);
+    ro_slot *s = &ro_tab[slot];
+    int fd = s->host && !s->negative && !s->dead && s->refs
+        ? open(s->host, O_RDONLY | O_CLOEXEC) : -1;
+    pthread_mutex_unlock(&ro_lock);
+    if (fd < 0) return -1;
+    size_t got = 0;
+    while (got < n) {
+        ssize_t r = pread(fd, (uint8_t *)dst + got, n - got, (off_t)absolute + (off_t)got);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        got += (size_t)r;
+    }
+    close(fd);
+    return got == n ? (int)got : -1;
+}
+
 /* Host side of CreateFile: runs with the guest machine released, so it only
  * touches host state; *error is the thread's next last-error value. */
 /* The menu stream and the one-shot stings are ordinary files. A miss here is

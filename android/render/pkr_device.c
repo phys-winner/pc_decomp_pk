@@ -275,6 +275,7 @@ static void slot_set_mode(void)
         pkr_state_reset(d);
         d->frame_vp.full_w = (int32_t)w;
         d->frame_vp.full_h = (int32_t)h;
+        d->view_w = w; d->view_h = h;
     }
     RET(ok ? 1 : 0, 4);
 }
@@ -315,6 +316,24 @@ static void apply_viewport(pkr_device *d, int32_t x, int32_t y, int32_t w, int32
     ++d->st.generation;
 }
 
+/* The frame's layout size. Normally the back buffer. After a mode change the guest's viewport
+ * object can keep the previous, larger mode (a skipped intro movie leaves 1616x720 while SetMode
+ * made the back buffer 1024x768). D3D9 rejects such a viewport; scaling by the back buffer would
+ * overflow the target and show only its upper-left part zoomed. Fit the guest's layout instead. */
+void pkr_frame_layout(pkr_device *d)
+{
+    uint32_t w = d->bb_width, h = d->bb_height;
+    int32_t fw = d->frame_vp.full_w, fh = d->frame_vp.full_h;
+    if (fw > 0 && fh > 0 && fw <= 16384 && fh <= 16384 && ((uint32_t)fw > w || (uint32_t)fh > h)) {
+        if (d->view_w != (uint32_t)fw || d->view_h != (uint32_t)fh)
+            PKR_LOG("frame layout %dx%d exceeds the back buffer %ux%u: fitted", fw, fh, w, h);
+        w = (uint32_t)fw; h = (uint32_t)fh;
+    }
+    /* Taps follow the layout the menu is drawn in (SetMode set the back buffer size). */
+    if (d->view_w && (d->view_w != w || d->view_h != h)) void_input_set_screen_size((int)w, (int)h);
+    d->view_w = w; d->view_h = h;
+}
+
 /* 5: BeginFrame(Viewport *) */
 static void slot_begin_frame(void)
 {
@@ -329,6 +348,7 @@ static void slot_begin_frame(void)
     d->frame_vp.full_h = (int32_t)MEM32(vp + VP_FULL_H);
     memcpy(&d->frame_vp.minz, GPTR(vp + VP_MINZ), 4);
     memcpy(&d->frame_vp.maxz, GPTR(vp + VP_MAXZ), 4);
+    pkr_frame_layout(d);
     extern void pkr_trace_poll(pkr_device *d);
     pkr_trace_poll(d);
     d->be->begin_frame(d);

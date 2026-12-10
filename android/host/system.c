@@ -6,8 +6,11 @@
 #include "com.h"
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -27,7 +30,231 @@ static const reg_value registry[] = {
 static const char *registry_keys[] = {
     "HKLM\\Software\\Epic Games\\Unreal Tournament 3",
     "HKLM\\Software\\Epic Games",
+    /* Painkiller opens HKLM\Software\PeopleCanFly\Painkiller (RegCreateKeyA in
+     * RegistryManager::ReadFromRegistry, Engine.dll 0x101C87AE) and reads the
+     * CD key as four REG_DWORD values RagdollData0..3, not a value named CDKey.
+     * Parent is listed so opening the tree succeeds. */
+    "HKLM\\Software\\PeopleCanFly\\Painkiller",
+    "HKLM\\Software\\PeopleCanFly",
 };
+#define REG_EXPAND_SZ_ 2u
+#define KEY_SET_VALUE_ 0x0002u
+#define KEY_CREATE_SUB_KEY_ 0x0004u
+#define PK_REG_KEY_ "HKLM\\Software\\PeopleCanFly\\Painkiller"
+#define PK_REG_PARENT_ "HKLM\\Software\\PeopleCanFly"
+
+/* Install identity for the CD-key service. The engine's placeholder
+ * (1234-1234-1234-1234) is the same on every device, so a second client is
+ * rejected as "CD key in use". One file per userdata directory. */
+static char pk_cdkey_cache[160];
+static int pk_cdkey_ready;
+static int pk_cdkey_logged;
+
+static int pk_registry_key(const char *path)
+{
+    return path && (!strcasecmp(path, PK_REG_KEY_) || !strcasecmp(path, PK_REG_PARENT_));
+}
+
+/* RegistryManager::ReadCDKey (0x101C81C0) / WriteCDKey (0x101C8380) split the
+ * 19-character key around the dashes. Each group is a little-endian dword
+ * XOR-masked, stored as REG_DWORD. Dashes at indexes 4, 9 and 14 are not stored. */
+static int pk_ragdoll(const char *name, int *off, uint32_t *mask)
+{
+    static const struct { const char *name; int off; uint32_t mask; } table[] = {
+        {"RagdollData0", 10, 0x38F49EE9u},
+        {"RagdollData1", 5, 0x36614A8Bu},
+        {"RagdollData2", 15, 0x399E29A5u},
+        {"RagdollData3", 0, 0x3ADE68AFu},
+    };
+    if (!name) return 0;
+    for (size_t i = 0; i < sizeof table / sizeof table[0]; ++i) {
+        if (strcasecmp(name, table[i].name)) continue;
+        *off = table[i].off;
+        *mask = table[i].mask;
+        return 1;
+    }
+    return 0;
+}
+
+static uint32_t pk_ragdoll_encode(const char *text, int off, uint32_t mask)
+{
+    uint32_t raw = (uint8_t)text[off] | ((uint32_t)(uint8_t)text[off + 1] << 8) |
+        ((uint32_t)(uint8_t)text[off + 2] << 16) | ((uint32_t)(uint8_t)text[off + 3] << 24);
+    return raw ^ mask;
+}
+
+static int pk_cdkey_path(char *out, size_t cap)
+{
+    const char *dir = void_data_dir();
+    int n;
+    if (!dir || !*dir) return 0;
+    n = snprintf(out, cap, "%s/cdkey.txt", dir);
+    return n > 0 && (size_t)n < cap;
+}
+
+static int pk_random(unsigned char *buf, size_t n)
+{
+#ifndef SYS_getrandom
+#define SYS_getrandom 278
+#endif
+    if (syscall(SYS_getrandom, buf, n, 0) == (ssize_t)n) return 1;
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0) return 0;
+    size_t off = 0;
+    while (off < n) {
+        ssize_t got = read(fd, buf + off, n - off);
+        if (got <= 0) { close(fd); return 0; }
+        off += (size_t)got;
+    }
+    close(fd);
+    return 1;
+}
+
+/* Local check (Engine.dll 0x1008885c): length including NUL is 20, and each of
+ * the 19 bytes is accepted when it is ASCII (byte < 0x80). Dashes sit at the
+ * placeholder positions. All four groups vary; no checksum is applied. */
+static void pk_cdkey_generate(char *out)
+{
+    static const char alpha[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    unsigned char rnd[16];
+    if (!pk_random(rnd, sizeof rnd)) {
+        uint32_t s = (uint32_t)time(NULL) ^ (uint32_t)getpid();
+        for (int i = 0; i < 16; ++i) { s = s * 1664525u + 1013904223u; rnd[i] = (unsigned char)(s >> 16); }
+    }
+    int n = 0;
+    for (int i = 0; i < 16; ++i) {
+        if (i && (i % 4) == 0) out[n++] = '-';
+        out[n++] = alpha[rnd[i] % (sizeof alpha - 1)];
+    }
+    out[n] = 0;
+}
+
+/* cdkey.txt format v2: the header line, then the key. A file without this
+ * exact header comes from an older dev build (plain key, or the unused
+ * registry CDKey value) and is replaced once by a fresh key. Released builds
+ * before v2 stored no key at all, so every device used the engine's shared
+ * placeholder; that value, and any key that is not a valid 19-character
+ * engine key, is never kept or stored. */
+#define PK_CDKEY_HEADER_ "PKCDKEY v2"
+
+static int pk_cdkey_valid(const char *text)
+{
+    if (!text || strlen(text) != 19) return 0;
+    for (int i = 0; i < 19; ++i) {
+        unsigned char c = (unsigned char)text[i];
+        if (i == 4 || i == 9 || i == 14) {
+            if (c != '-') return 0;
+        } else if (!isalnum(c)) {
+            return 0;  /* rejects '*' of the ****-****-****-1234 placeholder */
+        }
+    }
+    /* The engine's shared placeholder (1234-1234-1234-1234). */
+    if (!strcmp(text, "1234-1234-1234-1234")) return 0;
+    return 1;
+}
+
+static void pk_cdkey_log(const char *source)
+{
+    if (pk_cdkey_logged) return;
+    pk_cdkey_logged = 1;
+    void_log("[port] cdkey: source=%s", source);
+}
+
+/* Written to a temporary file and renamed, so an interrupted write never
+ * leaves a truncated key that would be regenerated on the next launch. */
+static int pk_cdkey_write(const char *text)
+{
+    char path[1024], tmp[1100], body[64];
+    if (!pk_cdkey_path(path, sizeof path)) return 0;
+    int len = snprintf(body, sizeof body, PK_CDKEY_HEADER_ "\n%s\n", text);
+    if (len <= 0 || (size_t)len >= sizeof body) return 0;
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return 0;
+    ssize_t wrote = write(fd, body, (size_t)len);
+    int ok = wrote == (ssize_t)len && fsync(fd) == 0;
+    close(fd);
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    return 1;
+}
+
+/* Returns 1 for a valid v2 file, 0 when a file exists but is old or invalid,
+ * -1 when there is no file. */
+static int pk_cdkey_read(char *out, size_t cap)
+{
+    char path[1024], buf[256];
+    out[0] = 0;
+    if (!pk_cdkey_path(path, sizeof path)) return -1;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    char *line = buf, *next = strchr(buf, '\n');
+    if (!next) return 0;
+    *next++ = 0;
+    size_t hl = strlen(line);
+    if (hl && line[hl - 1] == '\r') line[--hl] = 0;
+    if (strcmp(line, PK_CDKEY_HEADER_)) return 0;
+    char *end = next + strcspn(next, "\r\n");
+    *end = 0;
+    if (!pk_cdkey_valid(next) || strlen(next) >= cap) return 0;
+    memcpy(out, next, strlen(next) + 1);
+    return 1;
+}
+
+static const char *pk_cdkey_text(void)
+{
+    if (pk_cdkey_ready) return pk_cdkey_cache;
+    int state = pk_cdkey_read(pk_cdkey_cache, sizeof pk_cdkey_cache);
+    if (state == 1) {
+        pk_cdkey_ready = 1;
+        pk_cdkey_log("file");
+        return pk_cdkey_cache;
+    }
+    pk_cdkey_generate(pk_cdkey_cache);
+    int ok = pk_cdkey_write(pk_cdkey_cache);
+    pk_cdkey_ready = 1;
+    if (!ok) pk_cdkey_log("created-unsaved");
+    else pk_cdkey_log(state == 0 ? "migrated" : "created");
+    return pk_cdkey_cache;
+}
+
+/* Engine write-back (RegSetValueExA RagdollDataN) of the current key, or a
+ * key typed in the menu. A shared placeholder or malformed key never replaces
+ * the install's key. */
+static int pk_cdkey_store(const char *text)
+{
+    size_t n = strlen(text);
+    if (n >= sizeof pk_cdkey_cache) return 0;
+    if (!pk_cdkey_valid(text)) return 1;
+    if (pk_cdkey_ready && !strcmp(text, pk_cdkey_cache)) return 1;
+    memcpy(pk_cdkey_cache, text, n + 1);
+    if (!pk_cdkey_write(pk_cdkey_cache)) return 0;
+    pk_cdkey_ready = 1;
+    pk_cdkey_log("file");
+    return 1;
+}
+
+static uint32_t reg_copy_sz(const char *text, uint32_t type, uint32_t type_out, uint32_t data,
+                            uint32_t size_ptr, int wide, const char *path, const char *name)
+{
+    uint32_t need = (uint32_t)((strlen(text) + 1) * (wide ? 2 : 1));
+    uint32_t cap = data && size_ptr ? MEM32(size_ptr) : 0;
+    if (data && cap >= need && !void_vm_writable(data, need)) return 998;
+    if (type_out) MEM32(type_out) = type;
+    if (size_ptr) MEM32(size_ptr) = need;
+    if (!data) return ERROR_SUCCESS_;
+    if (cap < need) return ERROR_MORE_DATA_;
+    if (wide) void_utf8_to_gw(text, data, need / 2);
+    else void_utf8_to_ga(text, data, need);
+    VLOG("[void] RegQueryValue(%s\\%s) served", path, name);
+    return ERROR_SUCCESS_;
+}
 
 /* A registry key has its own handle type. Other native object payloads must
  * never be interpreted as paths or closed by RegCloseKey. */
@@ -100,12 +327,19 @@ static uint32_t reg_open(uint32_t root, const char *sub, uint32_t out, uint32_t 
     char *wow = strcasestr(path, "\\WOW6432Node");
     if (wow && (!wow[12] || wow[12] == '\\')) memmove(wow, wow + 12, strlen(wow + 12) + 1);
     int exists = reg_known_key(path);
+    int pk = pk_registry_key(path);
     uint32_t requested = access & ~REG_VIEWS_;
-    if (requested == REG_MAXIMUM_ALLOWED_) requested = REG_READ_;
+    if (requested == REG_MAXIMUM_ALLOWED_)
+        requested = pk ? (REG_READ_ | KEY_SET_VALUE_ | KEY_CREATE_SUB_KEY_) : REG_READ_;
+    /* RegCreateKeyA has no access mask and this host passes KEY_READ for it.
+     * On Windows that legacy call opens KEY_ALL_ACCESS. Grant value writes
+     * only for the Painkiller key; every other key stays read-only. */
+    if (pk && create && requested == REG_READ_)
+        requested = REG_READ_ | KEY_SET_VALUE_ | KEY_CREATE_SUB_KEY_;
     /* No write permission exists in this host's read-only registry. In
      * particular Steam's optional cached-CM cleanup must receive a real
      * access denial and take its original error branch. */
-    if ((create && !exists) || (exists && (requested & ~REG_READ_))) {
+    if (!pk && ((create && !exists) || (exists && (requested & ~REG_READ_)))) {
         VLOG("[void] Reg%sKey(%s, access=%08X): read-only, denied", create ? "Create" : "Open", path, access);
         return ERROR_ACCESS_DENIED_;
     }
@@ -129,21 +363,41 @@ static uint32_t reg_query(uint32_t key, const char *name, uint32_t type_out, uin
     if (data && !size_ptr) return ERROR_INVALID_PARAMETER_;
     if ((type_out && !void_vm_writable(type_out, 4)) ||
         (size_ptr && (!void_vm_writable(size_ptr, 4) || (data && !void_vm_readable(size_ptr, 4))))) return 998;
+    /* ReadUInt (0x101C7E70) accepts the value only when the type is REG_DWORD. */
+    {
+        int off;
+        uint32_t mask;
+        if (!strcasecmp(path, PK_REG_KEY_) && pk_ragdoll(name, &off, &mask)) {
+            const char *text = pk_cdkey_text();
+            uint32_t need = 4;
+            uint32_t cap = data && size_ptr ? MEM32(size_ptr) : 0;
+            if (!text || strlen(text) != 19) return ERROR_FILE_NOT_FOUND_;
+            if (data && cap >= need && !void_vm_writable(data, need)) return 998;
+            if (type_out) MEM32(type_out) = REG_DWORD_;
+            if (size_ptr) MEM32(size_ptr) = need;
+            if (!data) return ERROR_SUCCESS_;
+            if (cap < need) return ERROR_MORE_DATA_;
+            MEM32(data) = pk_ragdoll_encode(text, off, mask);
+            VLOG("[void] RegQueryValue(%s\\%s) served", path, name);
+            return ERROR_SUCCESS_;
+        }
+    }
     for (size_t i = 0; i < sizeof registry / sizeof registry[0]; ++i) {
         const reg_value *v = &registry[i];
         if (strcasecmp(v->key, path) || strcasecmp(v->name, name ? name : "")) continue;
-        uint32_t need = v->type == REG_DWORD_ ? 4u : (uint32_t)((strlen(v->text) + 1) * (wide ? 2 : 1));
-        uint32_t cap = data && size_ptr ? MEM32(size_ptr) : 0;
-        if (data && cap >= need && !void_vm_writable(data, need)) return 998;
-        if (type_out) MEM32(type_out) = v->type;
-        if (size_ptr) MEM32(size_ptr) = need;
-        if (!data) return ERROR_SUCCESS_;
-        if (cap < need) return ERROR_MORE_DATA_;
-        if (v->type == REG_DWORD_) MEM32(data) = v->dword;
-        else if (wide) void_utf8_to_gw(v->text, data, need / 2);
-        else void_utf8_to_ga(v->text, data, need);
-        VLOG("[void] RegQueryValue(%s\\%s) served", path, name);
-        return ERROR_SUCCESS_;
+        if (v->type == REG_DWORD_) {
+            uint32_t need = 4u;
+            uint32_t cap = data && size_ptr ? MEM32(size_ptr) : 0;
+            if (data && cap >= need && !void_vm_writable(data, need)) return 998;
+            if (type_out) MEM32(type_out) = v->type;
+            if (size_ptr) MEM32(size_ptr) = need;
+            if (!data) return ERROR_SUCCESS_;
+            if (cap < need) return ERROR_MORE_DATA_;
+            MEM32(data) = v->dword;
+            VLOG("[void] RegQueryValue(%s\\%s) served", path, name);
+            return ERROR_SUCCESS_;
+        }
+        return reg_copy_sz(v->text, v->type, type_out, data, size_ptr, wide, path, name);
     }
     return ERROR_FILE_NOT_FOUND_;
 }
@@ -186,7 +440,49 @@ WINAPI_EXPORT(ADV, RegCreateKeyA, 3)
 }
 WINAPI_EXPORT(ADV, RegSetValueExA, 6)
 {
-    return reg_path(ARG(0), NULL) ? ERROR_ACCESS_DENIED_ : ERROR_INVALID_HANDLE_;
+    uint32_t access;
+    const char *path = reg_path(ARG(0), &access);
+    char *name = NULL;
+    uint32_t result;
+    if (!path) return ERROR_INVALID_HANDLE_;
+    result = reg_string(ARG(1), 0, &name);
+    if (result) return result;
+    /* Menu SaveCDKey (lua 0x1007E2E0) updates the same RegistryManager string.
+     * The destructor's Update (0x101C8500) writes it back as these four dwords. */
+    {
+        int off;
+        uint32_t mask;
+        if (!strcasecmp(path, PK_REG_KEY_) && pk_ragdoll(name, &off, &mask) &&
+            (access & KEY_SET_VALUE_) && ARG(3) == REG_DWORD_ && ARG(5) == 4 &&
+            ARG(4) && void_vm_readable(ARG(4), 4)) {
+            /* Update writes all four groups one after another. Collect them
+             * and store only the complete key, so a half-written mix of the
+             * old and the new key is never saved. */
+            static char pending[20];
+            static unsigned pending_mask;
+            const char *cur = pk_cdkey_text();
+            uint32_t raw = MEM32(ARG(4)) ^ mask;
+            if (!pending_mask) {
+                if (!cur || strlen(cur) != 19) {
+                    free(name);
+                    return ERROR_ACCESS_DENIED_;
+                }
+                memcpy(pending, cur, 20);
+            }
+            pending[off] = (char)raw;
+            pending[off + 1] = (char)(raw >> 8);
+            pending[off + 2] = (char)(raw >> 16);
+            pending[off + 3] = (char)(raw >> 24);
+            pending[19] = 0;
+            pending_mask |= 1u << (off / 5);
+            free(name);
+            if (pending_mask != 0xFu) return ERROR_SUCCESS_;
+            pending_mask = 0;
+            return pk_cdkey_store(pending) ? ERROR_SUCCESS_ : ERROR_ACCESS_DENIED_;
+        }
+    }
+    free(name);
+    return ERROR_ACCESS_DENIED_;
 }
 WINAPI_EXPORT(ADV, RegQueryValueA, 4) { return ERROR_FILE_NOT_FOUND_; }
 WINAPI_EXPORT(ADV, RegDeleteKeyA, 2) { return ERROR_ACCESS_DENIED_; }

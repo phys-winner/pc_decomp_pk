@@ -1,4 +1,4 @@
-"""Package libpainkiller.so, GameActivity and the shared port launcher into a debug APK.
+"""Package libpainkiller.so, GameActivity and the shared port launcher into a signed APK.
 
 The launcher base (android/launcher, a plain copy of ../launcher; PORT_LAUNCHER overrides it) is the
 home-screen entry: its sources are rendered into org.painkiller.port.launcher, the manifest markers are
@@ -248,7 +248,7 @@ def main():
         resources = stage / "resources.zip"
         run(TOOLS / "aapt2.exe", "compile", "--dir", ROOT / "android/app/res", "-o", resources)
         run(TOOLS / "aapt2.exe", "link", "-I", ANDROID, "--manifest", prepared["manifest"],
-            "--min-sdk-version", "26", "--target-sdk-version", "37", "--debug-mode",
+            "--min-sdk-version", "26", "--target-sdk-version", "37",
             "-A", assets, resources, "-o", stage / "base.apk")
         sources = sorted((ROOT / "android/app/src").rglob("*.java")) + [Path(p) for p in prepared["sources"]]
         javac_args = stage / "javac.args"

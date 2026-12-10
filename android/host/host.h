@@ -293,6 +293,8 @@ int void_files_init(const char *game_root, const char *data_root);
 int void_ro_acquire(const char *win_path, int64_t *base, uint64_t *limit, uint32_t *error);
 void void_ro_release(int slot);
 int void_ro_pread(int slot, void *dst, size_t n, int64_t logical);
+int void_ro_fresh_pread(int slot, void *dst, size_t n, int64_t absolute);
+int pk_stdio_reread(uint32_t source, uint32_t len, void *dst, int64_t *absolute);
 int void_ro_known_missing(const char *win_path);
 void void_files_ro_delta(uint64_t *hits, uint64_t *neg, uint64_t *miss);
 /* Installation shadowing for reads and app-owned generated files for writes. */

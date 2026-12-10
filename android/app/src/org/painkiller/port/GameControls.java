@@ -108,6 +108,8 @@ final class GameControls extends View {
         }
     };
 
+    private final AutoJump autoJump = new AutoJump(GameActivity::nativeAutoJump);
+
     GameControls(GameActivity activity) {
         super(activity);
         this.activity = activity;
@@ -118,12 +120,14 @@ final class GameControls extends View {
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         input = new TouchInput(new TouchInput.Sink() {
             @Override public void submit(float x, float y, float dx, float dy, int held) {
-                if (!GameActivity.nativeTouch(x, y, dx, dy, held, cursorContext)) { input.cancel(); syncContext(); }
+                if (!GameActivity.nativeTouch(x, y, dx, dy, autoJump.filter(held, SystemClock.uptimeMillis()), cursorContext)) { input.cancel(); syncContext(); }
             }
-            @Override public void reset() { GameActivity.nativeTouchReset(); }
+            @Override public void reset() { autoJump.reset(); GameActivity.nativeTouchReset(); }
         });
         reloadSettings();
     }
+
+    void autoJumpMode(int mode) { autoJump.mode(mode); }
 
     void setHost(Host host) { this.host = host; }
     /** The context changed (PhysicalInput captures or frees the mouse). */

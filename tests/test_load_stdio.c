@@ -31,6 +31,7 @@ static void expect(int condition, const char *name)
 
 void void_log(const char *fmt, ...) { (void)fmt; }
 void void_set_last_error(uint32_t error) { (void)error; }
+void pk_port_command(const char *name) { (void)name; }
 void void_blocking_begin(void) {}
 void void_blocking_end(void) {}
 int void_android_asset_list(const char *path, void (*add)(const char *, unsigned char, void *), void *opaque)

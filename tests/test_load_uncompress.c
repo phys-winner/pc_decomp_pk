@@ -1,6 +1,6 @@
 /* Drives the shipped Engine.dll uncompress, sub_10271E20, in android/host/pk_zlib.c.
  * A zlib-wrapped buffer must come back identical to zlib's own uncompress,
- * including the error codes for a short buffer and a truncated stream.
+ * while a short buffer and a truncated stream must invoke the lifted fallback.
  */
 #include "../android/host/host.h"
 
@@ -36,6 +36,9 @@ _Noreturn void void_fatal(const char *fmt, ...)
     fprintf(stderr, "FAIL void_fatal\n");
     _exit(2);
 }
+
+int pk_stdio_reread(uint32_t source, uint32_t len, void *dst, int64_t *absolute)
+{ (void)source; (void)len; (void)dst; (void)absolute; return 0; }
 
 void sub_10271E20(void);
 void sub_10271E20_lifted(void) { ++lifted; g_eax = 0x51d10u; g_esp += 4u; }
@@ -78,7 +81,9 @@ static int run_case(const uint8_t *plain, uint32_t n, uint32_t cap, int chop, co
     call_uncompress(dst_va, len_va, src_va, use);
     int regs = g_ebx == 0xB0B0B0B0u && g_esi == 0x51515151u && g_edi == 0xD1D1D1D1u && g_ebp == 0xEBEBEBEBu;
     int esp_ok = g_esp == stack_va + 260u;
-    int code_ok = (int32_t)g_eax == expect_rc && lifted == before;
+    int code_ok = expect_rc == Z_OK
+        ? (int32_t)g_eax == expect_rc && lifted == before
+        : g_eax == 0x51d10u && lifted == before + 1;
     int data_ok = 1;
     if (expect_rc == Z_OK)
         data_ok = MEM32(len_va) == (uint32_t)rlen && !memcmp(GPTR(dst_va), ref, (size_t)rlen);
@@ -116,7 +121,7 @@ int main(void)
     int reuse = 1;
     for (int i = 0; i < 20; ++i)
         reuse = run_case(plain + i * 100, 4096, 4096, 0, "slot reuse matches uncompress") && reuse;
-    expect(reuse && lifted == 0, "uncompress stayed on the native leaf");
+    expect(reuse && lifted == 2, "valid members native; failed members lifted");
     free(plain);
     if (failures) {
         printf("FAIL sub_10271E20 %d\n", failures);

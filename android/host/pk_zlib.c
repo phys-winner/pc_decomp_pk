@@ -4,6 +4,8 @@
 #include <string.h>
 #include <zlib.h>
 #include <stdatomic.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #ifdef PK_NAN_TRACE
 #include "host.h"
 #endif
@@ -484,8 +486,29 @@ static void log_perf_delta(const char *tag, uint64_t wall_ns)
  * paid a full enter/leave around every member. */
 void sub_10271E20_lifted(void);
 
+static void uncompress_failure(int code, uint32_t source, uint32_t len,
+                               uint32_t produced, uint32_t capacity)
+{
+    /* The engine probes with empty input (Z_BUF_ERROR, len 0) on every load; not a damaged member. */
+    if (!len) return;
+    static _Atomic unsigned failures;
+    unsigned n = atomic_fetch_add_explicit(&failures, 1, memory_order_relaxed) + 1;
+    if (n <= 16) {
+        uint8_t head[4] = {0};
+        uint32_t count = len < 4 ? len : 4;
+        if (count && void_vm_readable(source, count)) memcpy(head, GPTR(source), count);
+        void_log("[pk] zlib FAIL code=%d len=%u out=%u/%u head=%02x %02x %02x %02x tid=%ld",
+                 code, len, produced, capacity, head[0], head[1], head[2], head[3], (long)syscall(SYS_gettid));
+    } else if (n % 256 == 0) {
+        void_log("[pk] zlib FAIL total=%u", n);
+    }
+}
+
+static _Thread_local int uncompress_lifted_retry;
+
 static int pk_uncompress(void)
 {
+    uncompress_lifted_retry = 0;
     if (!native_wanted()) return 0;
     if (!void_vm_readable(g_esp, 20)) return 0;
     uint32_t dest = MEM32(g_esp + 4);
@@ -497,7 +520,9 @@ static int pk_uncompress(void)
     if (source_len && !void_vm_readable(source, source_len)) return 0;
     if (dest_len && !void_vm_writable(dest, dest_len)) return 0;
 
+    int retried = 0;
     uint32_t z[PK_Z_WORDS];
+retry_member:
     memset(z, 0, sizeof z);
     z[PK_Z_NEXT_IN] = source;
     z[PK_Z_AVAIL_IN] = source_len;
@@ -506,8 +531,12 @@ static int pk_uncompress(void)
 
     int code = 0;
     uint64_t t0 = void_perf_now_ns();
-    if (!pk_z_init2(z, 15, 1, &code)) return 0;
+    if (!pk_z_init2(z, 15, 1, &code)) {
+        uncompress_failure(Z_STREAM_ERROR, source, source_len, 0, dest_len);
+        return 0;
+    }
     if (code != Z_OK) {
+        uncompress_failure(code, source, source_len, 0, dest_len);
         void_perf_add(VOID_PERF_INFLATE, void_perf_now_ns() - t0, 0);
         g_eax = (uint32_t)code;
         g_esp += 4u;
@@ -515,23 +544,51 @@ static int pk_uncompress(void)
     }
     const uint8_t *in = source_len ? (const uint8_t *)GPTR(source) : NULL;
     uint8_t *out = dest_len ? (uint8_t *)GPTR(dest) : NULL;
-    if (!pk_z_inflate(z, Z_FINISH, in, out, &code)) {
-        int end_code = 0;
-        pk_z_end(z, &end_code);
-        return 0;
-    }
+    if (!pk_z_inflate(z, Z_FINISH, in, out, &code)) code = Z_STREAM_ERROR;
     uint32_t produced = z[PK_Z_TOTAL_OUT];
     if (code == Z_STREAM_END) {
+        if (retried) {
+            static _Atomic unsigned fixed;
+            unsigned n = atomic_fetch_add_explicit(&fixed, 1, memory_order_relaxed) + 1;
+            if (n <= 32) void_log("[pk] pak reread fixed len=%u out=%u", source_len, produced);
+            else if (n % 256 == 0) void_log("[pk] pak reread fixed total=%u", n);
+        }
         MEM32(dest_len_va) = produced;
         int end_code = 0;
         if (!pk_z_end(z, &end_code)) end_code = Z_STREAM_ERROR;
         code = end_code;
     } else {
-        uint32_t left = z[PK_Z_AVAIL_IN];
-        int err = code;
+        uncompress_failure(code, source, source_len, produced, dest_len);
+        uint64_t failed_dt = void_perf_now_ns() - t0;
+        pk_z_note_native(failed_dt);
+        void_perf_add(VOID_PERF_INFLATE, failed_dt, produced);
         int end_code = 0;
         pk_z_end(z, &end_code);
-        code = (err == Z_NEED_DICT || (err == Z_BUF_ERROR && left == 0)) ? Z_DATA_ERROR : err;
+        if (!retried && source_len) {
+            retried = 1;
+            uint8_t *fresh = malloc(source_len);
+            int64_t absolute = 0;
+            if (fresh && pk_stdio_reread(source, source_len, fresh, &absolute)) {
+                uint32_t first = 0;
+                const uint8_t *guest = GPTR(source);
+                while (first < source_len && fresh[first] == guest[first]) ++first;
+                int differs = first != source_len;
+                static _Atomic unsigned rereads;
+                unsigned n = atomic_fetch_add_explicit(&rereads, 1, memory_order_relaxed) + 1;
+                if (n <= 32)
+                    void_log("[pk] pak reread off=%lld len=%u differs=%d first_diff=%u",
+                             (long long)absolute, source_len, differs, first);
+                else if (n % 256 == 0) void_log("[pk] pak reread total=%u", n);
+                if (!differs || void_vm_writable(source, source_len)) {
+                    if (differs) memcpy(GPTR(source), fresh, source_len);
+                    free(fresh);
+                    goto retry_member;
+                }
+            }
+            free(fresh);
+        }
+        uncompress_lifted_retry = source_len != 0;
+        return 0;
     }
     uint64_t dt = void_perf_now_ns() - t0;
     pk_z_note_native(dt);
@@ -544,7 +601,16 @@ static int pk_uncompress(void)
 
 void sub_10271E20(void)
 {
-    if (!pk_uncompress()) sub_10271E20_lifted();
+    if (!pk_uncompress()) {
+        int report = uncompress_lifted_retry;
+        sub_10271E20_lifted();
+        if (report) {
+            static _Atomic unsigned lifted_retries;
+            unsigned n = atomic_fetch_add_explicit(&lifted_retries, 1, memory_order_relaxed) + 1;
+            if (n <= 32) void_log("[pk] zlib lifted retry code=%d", (int32_t)g_eax);
+            else if (n % 256 == 0) void_log("[pk] zlib lifted retry total=%u", n);
+        }
+    }
 }
 
 void pk_zlib_log(const char *tag)

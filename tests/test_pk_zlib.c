@@ -208,6 +208,16 @@ static void test_errors(void)
     z[PK_Z_AVAIL_OUT] = sizeof out;
     expect(pk_z_inflate(z, Z_FINISH, comp, out, &code) == 1 && code == Z_DATA_ERROR, "bad checksum");
     end_ok(z, "end bad checksum");
+    memset(z, 0, sizeof z);
+    expect(pk_z_init2(z, 15, 1, &code) == 1 && code == Z_OK, "init corrupt header");
+    memset(comp, 0xA5, comp_len);
+    memset(out, 0xCC, sizeof out);
+    z[PK_Z_AVAIL_IN] = comp_len;
+    z[PK_Z_AVAIL_OUT] = sizeof out;
+    expect(pk_z_inflate(z, Z_FINISH, comp, out, &code) == 1 && code == Z_DATA_ERROR,
+           "corrupt header returns data error");
+    expect(z[PK_Z_TOTAL_OUT] == 0 && out[0] == 0xCC, "corrupt header produces no bytes");
+    end_ok(z, "end corrupt header");
     free(comp);
 }
 

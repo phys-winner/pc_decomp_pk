@@ -109,6 +109,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** Stick (right and forward positive), look in mouse counts, TouchInput's held bits; false: a stale context. */
     static native boolean nativeTouch(float moveX, float moveY, float lookX, float lookY, int held, long context);
     static native void nativeTouchReset();
+    static native boolean nativeAutoJump(int mode, int command);
     static native void nativeTouchUiAction(int action, long context);
     static native int nativeWeaponState();
     static native boolean nativeTouchZoomSupported();
@@ -576,6 +577,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void updateGyro() {
+        if (controls != null) controls.autoJumpMode(clamp(prefs().getInt("autoJump", 0), 0, 2));
         if (gyro == null) return;
         SharedPreferences p = prefs();
         boolean play = resumed && running() && hasWindowFocus() && modal == null && layoutEditor == null &&
@@ -1248,6 +1250,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         out.append("playerFov=").append(p.getInt("playerFov", 0)).append('\n');
         out.append("weaponFov=").append(p.getInt("weaponFov", 0)).append('\n');
         out.append("hudScale=").append(p.getInt("hudScale", 100)).append('\n');
+        out.append("autoJump=").append(p.getInt("autoJump", 0)).append('\n');
         out.append("gyroMode=").append(p.getInt("gyroMode", 0)).append('\n');
         out.append("gyroPct=").append(p.getInt("gyroPct", 100)).append('\n');
         out.append("cheats=").append(p.getBoolean("cheats", false) ? 1 : 0).append('\n');
@@ -1306,6 +1309,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             case "playerFov": e.putInt("playerFov", value == 0 ? 0 : clamp(value, 60, 130)); break;
             case "weaponFov": e.putInt("weaponFov", value == 0 ? 0 : clamp(value, 45, 130)); break;
             case "hudScale": e.putInt("hudScale", clamp(value, 50, 200)); touch = true; break;
+            case "autoJump": e.putInt("autoJump", clamp(value, 0, 2)); break;
             case "gyroMode": e.putInt("gyroMode", clamp(value, 0, 4)); break;
             case "gyroPct": e.putInt("gyroPct", clamp(value, 10, 300)); break;
             case "cheats": e.putBoolean("cheats", value != 0); break;

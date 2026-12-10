@@ -1294,7 +1294,7 @@ static void target_select(pkr_device *d, vk_target *t)
 {
     wanted_target(d, t);
     if (V.pass_active && !same_target(t, &V.pass)) pass_end();
-    V.target_scale = t->color == &V.bb ? (float)V.bb_w / (float)(d->bb_width ? d->bb_width : 1) : 1.0f;
+    V.target_scale = t->color == &V.bb ? (float)V.bb_w / (float)(d->view_w ? d->view_w : d->bb_width ? d->bb_width : 1) : 1.0f;
 }
 
 static void vk_clear(pkr_device *d, uint32_t flags, uint32_t color, float z, uint32_t stencil)
@@ -2052,6 +2052,8 @@ static int swapchain_create(void)
      * present pass rotates the picture, so the compositor need not. */
     VkSurfaceTransformFlagBitsKHR transform = caps.currentTransform;
     VkExtent2D extent = caps.currentExtent;
+    LOGVK("surface caps: current %ux%u transform %X supported %X, window %ux%u", caps.currentExtent.width,
+        caps.currentExtent.height, (unsigned)caps.currentTransform, (unsigned)caps.supportedTransforms, V.win_w, V.win_h);
     if (extent.width == UINT32_MAX) { extent.width = V.win_w; extent.height = V.win_h; }
     if (transform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) {
         uint32_t w = extent.width; extent.width = extent.height; extent.height = w;

@@ -818,7 +818,20 @@ static int create_from_file_body(pkr_device *d, uint32_t desc, int cube)
     uint32_t four = size >= 128 && rd32(file) == FOURCC('D', 'D', 'S', ' ') && (rd32(file + 80) & 4u) ? rd32(file + 84) : 0;
     int cached = is_bc(four) && pkr_texcache_find(d, file, size, four, &img);
     if (!cached && !pkr_image_load(file, size, &img)) {
-        PKR_LOG("ERROR: cannot decode texture %s (%u bytes)", desc_name(desc), size);
+        static int damaged_reported;
+        const uint8_t *head = size >= 4 ? file : (const uint8_t *)"\0\0\0\0";
+        PKR_LOG("ERROR: cannot decode texture %s (%u bytes) head=%02x %02x %02x %02x",
+                desc_name(desc), size, head[0], head[1], head[2], head[3]);
+        int dds = size >= 4 && rd32(file) == FOURCC('D', 'D', 'S', ' ');
+        int type = size >= 18 ? file[2] : 0;
+        int base = type >= 9 ? type - 8 : type;
+        int tga = size >= 18 && file[1] <= 1 && rd16(file + 12) && rd16(file + 14) &&
+                  ((base == 2 && (file[16] == 16 || file[16] == 24 || file[16] == 32)) ||
+                   ((base == 1 || base == 3) && file[16] == 8));
+        if (!dds && !tga && !damaged_reported) {
+            damaged_reported = 1;
+            PKR_LOG("game data looks damaged: %s; reinstall or re-import the game files", desc_name(desc));
+        }
         return 0;
     }
     if (cube && img.faces != 6) {

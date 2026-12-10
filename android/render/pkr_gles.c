@@ -964,7 +964,7 @@ static void bind_targets(pkr_device *d)
     G.cur_fb_samples = is_bb ? (int)samples : 0;
     G.target_w = w; G.target_h = h;
     G.target_is_bb = is_bb;
-    G.target_scale = is_bb && !ui ? (float)G.bb_w / (float)(d->bb_width ? d->bb_width : 1) : 1.0f;
+    G.target_scale = is_bb && !ui ? (float)G.bb_w / (float)(d->view_w ? d->view_w : d->bb_width ? d->bb_width : 1) : 1.0f;
 }
 
 static int gl_set_mode(pkr_device *d)
