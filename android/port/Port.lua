@@ -9,6 +9,7 @@
 --   * Video > Advanced: the switch of the blur that a hit leaves on the
 --     screen (TPlayerHit.CProcess), on by default;
 --   * a HUD in the screen's proportions instead of a stretched 4:3 one;
+--   * the multiplayer player model at the size of its frame;
 --   * one-time new defaults: Bloom and mouse smoothing off, no RSX 3D sound.
 -- Settings go back to the port as names of files it never creates:
 -- io.open("__port__/set/<key>=<value>") and io.open("__port__/<command>").
@@ -22,7 +23,7 @@ end
 PortMenu = PortMenu or {}
 
 -- Translation arguments follow this order.
-local language = Cfg.Language
+local language = type(Cfg) == "table" and Cfg.Language or nil
 local columns = { english = 1, russian = 2, german = 3, french = 4,
 	italian = 5, spanish = 6, czech = 7, polish = 8 }
 local column = columns[language] or 1
@@ -401,6 +402,51 @@ function PortMenu:FitHud()
 	if Game and type(Game.PostRender) == "function" then pcall(setfenv, Game.PostRender, fit.env) end
 end
 PortMenu:FitHud()
+
+------------------------------------------------- multiplayer player model
+-- The player model of the multiplayer options is drawn over the whole screen
+-- at a fixed horizontal field of view, while its frame is stretched from
+-- 1024x768. On a 20:9 screen the model is 1.7 times too tall for the frame.
+-- Moving the camera back and sideways by the same factor (the model stands at
+-- the world's origin) gives it the 4:3 height and place in the frame, with
+-- the original viewing angle and without distortion.
+function PortMenu.PreviewCamera(x, y, z, tx, ty, tz, w, h)
+	local r = (w / h) / (4 / 3)
+	local fx, fy, fz = tx - x, ty - y, tz - z
+	local length = math.sqrt(fx * fx + fy * fy + fz * fz)
+	local side = math.sqrt(fx * fx + fz * fz)
+	if not (r > 1.02) or side < 0.001 then return x, y, z, tx, ty, tz end
+	-- The offset across the screen (rx, 0, rz) and into it; the height stays.
+	local rx, rz = -fz / side, fx / side
+	local across = -(x * rx + z * rz) * (r - 1)
+	local depth = -(x * fx + y * fy + z * fz) / (length * length) * (r - 1)
+	local dx, dy, dz = -across * rx - depth * fx, -depth * fy, -across * rz - depth * fz
+	return x + dx, y + dy, z + dz, tx + dx, ty + dy, tz + dz
+end
+
+function PortMenu:FitPlayerModel()
+	local render = PainMenu.RenderPlayerModel
+	if type(render) ~= "function" or type(CAM) ~= "table" then return end
+	local x, y, z
+	local camera = setmetatable({
+		SetPos = function(px, py, pz)
+			x, y, z = px, py, pz
+			return CAM.SetPos(px, py, pz)
+		end,
+		LookAt = function(tx, ty, tz)
+			local w, h = R3D.ScreenSize()
+			if x and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
+				x, y, z, tx, ty, tz = PortMenu.PreviewCamera(x, y, z, tx, ty, tz, w, h)
+				CAM.SetPos(x, y, z)
+				x = nil
+			end
+			return CAM.LookAt(tx, ty, tz)
+		end,
+	}, { __index = CAM })
+	local base = getfenv(render)
+	pcall(setfenv, render, setmetatable({ CAM = camera }, { __index = base, __newindex = base }))
+end
+PortMenu:FitPlayerModel()
 
 ------------------------------------------------- servers of another version
 -- A server of another game version refuses the connection with "the server is

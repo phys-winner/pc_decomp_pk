@@ -240,6 +240,9 @@ def main():
         (assets / "port/Port.lua").write_bytes(port_lua_asset())
         # GameActivity adds the resolved locale and installs this loader in the userdata overlay.
         shutil.copy2(ROOT / "android/port/Loader.lua", assets / "port/Loader.lua")
+        from stock_scripts import asset_bytes
+        (assets / "port/stock-scripts.txt").write_bytes(asset_bytes(
+            json.loads((ROOT / "config/stock-scripts.json").read_text(encoding="utf-8"))))
         # Randomguy7's Fix Compilation: the port's copy of the files it uses (FixPack.java).
         fix_counts = pack_fix_compilation(assets)
         print(f"Fix Compilation: {fix_counts}", flush=True)

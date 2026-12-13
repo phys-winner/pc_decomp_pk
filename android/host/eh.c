@@ -321,6 +321,15 @@ __attribute__((noinline)) void void_guest_jmp_landed(void)
     __asm__ volatile("" ::: "memory");
 }
 
+/* Lua's rawrunprotected owns the lifetime of this static buffer. Disarm it
+ * on either return path; thousands of successful calls must not accumulate
+ * stale armed entries at different guest stack addresses. */
+void void_guest_jmp_leave(uint32_t env)
+{
+    guest_jmp_context *ctx = guest_jmp_find(env, 0);
+    if (ctx && ctx->armed == JMP_ARMED) ctx->armed = JMP_FREE;
+}
+
 /* The lifted longjmp has loaded the buffer's registers; find the armed static
  * setjmp they belong to. Contexts whose host frame has returned (at or above
  * the current host stack pointer) are stale and freed. Landing unwinds every

@@ -44,7 +44,7 @@ final class FixPack {
     }
 
     /** The prepared layer for the choice, copied out of the APK on the first use of this APK; blocking. */
-    static File prepare(Context context, boolean fixes, boolean gameplay) throws IOException {
+    static synchronized File prepare(Context context, boolean fixes, boolean gameplay) throws IOException {
         String choice = choice(fixes, gameplay);
         long build;
         try {
@@ -57,7 +57,10 @@ final class FixPack {
         File done = new File(folder, ".done");
         if (done.isFile()) return folder;
         File[] old = base.listFiles();
-        if (old != null) for (File f : old) delete(f);
+        if (old != null) for (File f : old) {
+            // A slower preparation of another choice must retain this build's completed layers.
+            if (!f.getName().endsWith("-" + build) || f.equals(folder)) delete(f);
+        }
         if (!folder.mkdirs() && !folder.isDirectory()) throw new IOException("cannot create " + folder);
         AssetManager assets = context.getAssets();
         try {
@@ -69,6 +72,22 @@ final class FixPack {
         }
         if (!done.createNewFile() && !done.isFile()) throw new IOException("cannot finish " + folder);
         return folder;
+    }
+
+    static java.util.Set<String> paths(Context context, boolean fixes, boolean gameplay) throws IOException {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (fixes) paths(context.getAssets(), ASSETS + "/fixes", "", out);
+        if (gameplay) paths(context.getAssets(), ASSETS + "/gameplay", "", out);
+        return out;
+    }
+
+    private static void paths(AssetManager assets, String asset, String relative,
+                              java.util.Set<String> out) throws IOException {
+        String[] children = assets.list(asset);
+        if (children == null) throw new IOException("cannot list " + asset);
+        if (children.length == 0) { out.add(relative); return; }
+        for (String child : children)
+            paths(assets, asset + "/" + child, relative.isEmpty() ? child : relative + "/" + child, out);
     }
 
     /** Copies an asset folder's tree (a name without children is a file). */

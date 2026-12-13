@@ -1101,6 +1101,11 @@ static uint32_t last_minimized;   /* the window SW_MINIMIZE last applied to (mes
 static uint32_t show_window(window_t *w, uint32_t command)
 {
     uint32_t previous_visible = w->visible;
+    /* _ALERT minimizes the desktop window before its synchronous dialog.
+     * Our recovery reporter returns Ignore immediately: avoid WM_SIZE(0,0),
+     * activation callbacks and renderer resource churn for this pair. */
+    extern __thread unsigned pk_script_reporting;
+    if (command == 6 && pk_script_reporting) return previous_visible;
     if (command > 11) return previous_visible;
     if (command == 6) last_minimized = w->hwnd;
     uint32_t state = w->show_state;
@@ -2947,6 +2952,16 @@ static uint32_t message_box(uint32_t text_va, uint32_t caption_va, uint32_t type
     char *text = wide ? void_wstr_utf8(text_va) : void_astr_utf8(text_va);
     char *caption = wide ? void_wstr_utf8(caption_va) : void_astr_utf8(caption_va);
     void_log("[void] MessageBox(\"%s\", \"%s\", %08X) from %08X", caption ? caption : "", text ? text : "", type, g_cur_func);
+    /* Stock Game.lua:163 only returns from Game:Init after this warning.
+     * Startup otherwise continues into SwitchMenu (1001D770), which constructs
+     * a string from the still unset Lev._Name. Stop before returning to Lua;
+     * guest DLL teardown also assumes initialization succeeded. */
+    if (text && !strcmp(text, "Critical error: bad engine version or exe version; the game will not run")) {
+        extern void void_process_exit(uint32_t, int);
+        void_log("[pk] incompatible game scripts: stopping before incomplete Game:Init cleanup");
+        free(text); free(caption);
+        void_process_exit(65, 0);
+    }
     if (caption && !strcmp(caption, "Error!") && text && strstr(text, "this message was produced in:") && !(type & 0xFu)) {
         extern void void_process_exit(uint32_t, int);
         free(text); free(caption);
@@ -2954,16 +2969,19 @@ static uint32_t message_box(uint32_t text_va, uint32_t caption_va, uint32_t type
     }
     /* Painkiller.exe's Lua error handler (_ALERT, 004021B0) asks Abort/Retry/Ignore:
      * Abort exits the game, Retry opens a debugger, Ignore resets the timer and
-     * goes on, which is what a PC player does with a mod's script error. The text
-     * is already in script_error.log and in this log. */
+     * returns. An unprotected lua_call on Windows still exits after Ignore;
+     * pk_script_recovery.h supplies a protected boundary for the Android host.
+     * The text is already in script_error.log and in this log. */
     if (caption && !strcmp(caption, "Script Error") && (type & 0xFu) == 2) {
         free(text); free(caption);
+        void_log("[void] Script Error selecting IDIGNORE (5), restoring window");
         /* Before the dialog the handler minimized the full-screen window and gave
          * the focus to the desktop. A minimized window has an empty client, so the
          * game would draw nothing more: restore it, as the PC player does after
          * the dialog. */
         window_t *w = last_minimized ? find_window(last_minimized) : NULL;
         if (w && w->show_state == 2) show_window(w, 9);   /* SW_RESTORE, activates */
+        void_log("[void] Script Error result=5 (IDIGNORE)");
         return 5;          /* IDIGNORE */
     }
     free(text); free(caption);

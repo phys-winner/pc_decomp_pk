@@ -13,6 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import x87_precision
 import x87_scalar
 import nan_trace
+import script_recovery
+import engine_files
+import engine_menu
 from dependencies import prepare_all
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -315,7 +318,10 @@ def main():
         cmd = [str(CLANGXX if source.suffix == ".cpp" else CLANG), *flags]
         generated = ROOT / "generated"
         if generated in source.parents:
+            payload = engine_menu.rewrite(payload)
             payload = x87_scalar.rewrite(x87_precision.rewrite(payload))
+            payload = script_recovery.rewrite(payload)
+            payload = engine_files.rewrite(payload)
             if source.parent.name == "engine" and b"void sub_100B6720(void) {" in payload:
                 payload = rewrite_hit_blur(payload)
             if args.nan_trace:

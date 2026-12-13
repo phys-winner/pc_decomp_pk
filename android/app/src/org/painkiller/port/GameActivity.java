@@ -163,6 +163,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private final Runnable boot = this::startGame;
     /* Randomguy7's Fix Compilation: checked once per start (FixPack); the layer the game reads. */
     private boolean fixesChecked;
+    private boolean scriptsPreparing;
+    private int scriptsGeneration;
+    private boolean surfaceReady;
+    private boolean modLoader;
     private String fixesChoice = "";
     private boolean fixesFound;
     private File fixesLayer;
@@ -318,8 +322,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         super.onNewIntent(intent);
         if (ended) return;
         if (!started) {
+            ++scriptsGeneration;
+            scriptsPreparing = false;
+            fixesChecked = false;
+            modLoader = false;
+            fixesLayer = null;
+            fixesChoice = "";
             setIntent(intent);
             launch = attachLauncher();
+            startGame();
         } else if (frameShown) {
             setIntent(intent);
             Launch again = attachLauncher();
@@ -335,7 +346,24 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static void onGameExit(int code) {
         GameActivity activity = current.get();
         android.util.Log.i("painkiller", "game exit " + code);
-        if (activity != null && activity.launch != null) activity.launch.exiting(code, null);
+        if (activity != null && activity.launch != null) {
+            activity.launch.exiting(code, null);
+            // Script initialization refusals are reported by the host before exit(65).
+            // Keep that exit code and return to the launcher with an actionable reason.
+            if (code == 65) {
+                org.painkiller.port.launcher.ScriptFailure.beforeFirstFrame(activity, activity.launch.distribution());
+                activity.launch.failed(activity.say(
+                    "Game scripts could not start (code 65). Check that they match the engine version.",
+                    "Не удалось запустить скрипты игры (код 65). Проверьте их совместимость с версией движка.",
+                    "Spielskripte konnten nicht starten (Code 65). Prüfen Sie die passende Engine-Version.",
+                    "Les scripts du jeu n’ont pas pu démarrer (code 65). Vérifiez leur compatibilité avec le moteur.",
+                    "Impossibile avviare gli script di gioco (codice 65). Verificarne la compatibilità con il motore.",
+                    "No se pudieron iniciar los scripts del juego (código 65). Compruebe su compatibilidad con el motor.",
+                    "Herní skripty se nespustily (kód 65). Zkontrolujte kompatibilitu s verzí enginu.",
+                    "Nie udało się uruchomić skryptów gry (kod 65). Sprawdź zgodność z wersją silnika."));
+                Launch.openLauncher(activity, activity.launch.distribution());
+            }
+        }
     }
 
     /** The activity's own messages use the language active for this game session. */
@@ -416,11 +444,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String file = problem.substring(problem.indexOf('\t') + 1);
             String reason = problem.startsWith("mismatch")
                 ? String.format(say("%s is not the file of Painkiller Black Edition 1.64 (GOG) this port is built for. "
-                    + "Other versions of the game are not supported.",
+                    + "Other versions of the game are not supported. For a mod, copy only its Data folder over the game and keep the game's own Bin folder.",
                     "%s — не тот файл Painkiller Black Edition 1.64 (GOG), для которой собран порт. "
-                    + "Другие версии игры не поддерживаются.",
-                    "%s gehört nicht zu Painkiller Black Edition 1.64 (GOG). Der Port unterstützt nur diese Spielversion.", "%s ne provient pas de Painkiller Black Edition 1.64 (GOG). Le port prend uniquement en charge cette version du jeu.", "%s non appartiene a Painkiller Black Edition 1.64 (GOG). Il port supporta solo questa versione del gioco.",
-                    "%s no pertenece a Painkiller Black Edition 1.64 (GOG). El port solo admite esta versión del juego.", "Soubor %s nepatří k Painkiller Black Edition 1.64 (GOG). Port podporuje pouze tuto verzi hry.", "Plik %s nie pochodzi z Painkiller Black Edition 1.64 (GOG). Port obsługuje tylko tę wersję gry."), file)
+                    + "Другие версии игры не поддерживаются. Для мода скопируйте поверх игры только его папку Data, сохранив родную папку Bin игры.",
+                    "%s gehört nicht zu Painkiller Black Edition 1.64 (GOG). Der Port unterstützt nur diese Spielversion. Kopieren Sie bei einer Mod nur deren Data-Ordner über die Spieldateien und behalten Sie den ursprünglichen Bin-Ordner des Spiels.",
+                    "%s ne provient pas de Painkiller Black Edition 1.64 (GOG). Le port prend uniquement en charge cette version du jeu. Pour un mod, copiez uniquement son dossier Data par-dessus celui du jeu et conservez le dossier Bin d’origine du jeu.",
+                    "%s non appartiene a Painkiller Black Edition 1.64 (GOG). Il port supporta solo questa versione del gioco. Per una mod, copiare solo la sua cartella Data sopra quella del gioco e mantenere la cartella Bin originale del gioco.",
+                    "%s no pertenece a Painkiller Black Edition 1.64 (GOG). El port solo admite esta versión del juego. Para instalar un mod, copia solo su carpeta Data sobre la del juego y conserva la carpeta Bin original del juego.",
+                    "Soubor %s nepatří k Painkiller Black Edition 1.64 (GOG). Port podporuje pouze tuto verzi hry. Při instalaci modu zkopírujte přes soubory hry pouze jeho složku Data a ponechte původní složku Bin hry.",
+                    "Plik %s nie pochodzi z Painkiller Black Edition 1.64 (GOG). Port obsługuje tylko tę wersję gry. Instalując mod, skopiuj tylko jego folder Data do folderu gry i zachowaj oryginalny folder Bin gry."), file)
                 : String.format(say("The game files lack %s.", "В файлах игры нет %s.",
                     "In den Spieldateien fehlt %s.", "Il manque %s dans les fichiers du jeu.", "Manca %s nei file di gioco.",
                     "Falta %s en los archivos del juego.", "V souborech hry chybí %s.", "W plikach gry brakuje %s."), file);
@@ -503,9 +535,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private SharedPreferences prefs() { return getSharedPreferences("port", MODE_PRIVATE); }
 
-    @Override public void surfaceCreated(SurfaceHolder holder) { nativeSurface(holder.getSurface()); }
+    @Override public void surfaceCreated(SurfaceHolder holder) {
+        surfaceReady = true;
+        nativeSurface(holder.getSurface());
+    }
 
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+        surfaceReady = true;
         width = w;
         height = h;
         nativeSurface(holder.getSurface());
@@ -514,6 +550,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        surfaceReady = false;
         controls.removeCallbacks(boot);
         nativeSurface(null);
     }
@@ -567,6 +604,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override protected void onDestroy() {
+        ended = true;
+        ++scriptsGeneration;
+        if (controls != null) controls.removeCallbacks(boot);
         if (current.get() == this) current = new WeakReference<>(null);
         if (physical != null) physical.destroy();
         abandonAudioFocus();
@@ -876,7 +916,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void startGame() {
-        if (started || ended || width < 8 || height < 8 || width < height) return;
+        if (scriptsPreparing || started || ended || isFinishing() || isDestroyed() || current.get() != this
+            || !surfaceReady || width < 8 || height < 8 || width < height) return;
         /* The launcher asks for access to all files and checks the game files before Play; a start
            from elsewhere (a tool, a stale task) is still refused here, in the launcher's words. */
         File game = gameFolder();
@@ -913,34 +954,91 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!fixesChecked) {
             fixesChecked = true;
             final boolean fixes = launcherFlag("fixes", true), gameplay = launcherFlag("fixes_gameplay", false);
+            final int generation = ++scriptsGeneration;
+            final Launch preparingLaunch = launch;
+            final Intent preparingIntent = getIntent();
+            final String preparingUserdata = userdataDir();
+            final String preparingMount = mounted;
+            final String preparingFd = android.system.Os.getenv("PORT_MOUNT_FD_GAME");
+            final String preparingSidecar = android.system.Os.getenv("PORT_PART_GAME");
             fixesFound = FixPack.present(this);
+            final boolean carried = fixesFound;
             android.util.Log.i("painkiller", "fix compilation: " + FixPack.choice(fixes, gameplay) + " carried=" + fixesFound);
-            if (fixesFound && (fixes || gameplay)) {
-                if (status != null) {
-                    status.setText(say("Preparing Randomguy7's Fix Compilation...", "Подготовка Fix Compilation от Randomguy7...",
-                        "Fix Compilation von Randomguy7 wird vorbereitet...", "Préparation de la Fix Compilation de Randomguy7...", "Preparazione di Fix Compilation di Randomguy7...",
-                        "Preparando Fix Compilation de Randomguy7...", "Příprava Fix Compilation od Randomguy7...", "Przygotowywanie Fix Compilation od Randomguy7..."));
-                    status.setVisibility(View.VISIBLE);
-                    status.bringToFront();
-                }
-                new Thread(() -> {
-                    File layer = null;
+            scriptsPreparing = true;
+            new Thread(() -> {
+                File layer = null;
+                GameScripts scripts = null;
+                boolean conflict = false;
+                try {
+                    long build;
+                    try { build = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime; }
+                    catch (android.content.pm.PackageManager.NameNotFoundException e) { throw new IOException(e); }
+                    if (preparingMount != null && !preparingMount.isEmpty()) {
+                        if (preparingFd == null || !preparingFd.matches("[0-9]+") || preparingSidecar == null)
+                            throw new IOException("missing mount descriptor or sidecar");
+                        scripts = GameScripts.inspectMounted(new File(preparingMount),
+                            new File("/proc/self/fd/" + preparingFd), new File(preparingSidecar),
+                            getAssets().open("port/stock-scripts.txt"));
+                    } else {
+                        scripts = GameScripts.inspectCached(game, getAssets().open("port/stock-scripts.txt"),
+                            new File(getFilesDir(), "game-scripts.cache"), build);
+                    }
                     try {
-                        layer = FixPack.prepare(this, fixes, gameplay);
-                    } catch (java.io.IOException | RuntimeException e) {
+                        conflict = scripts.conflicts(FixPack.paths(this, carried && fixes, carried && gameplay));
+                    } catch (IOException | RuntimeException e) {
+                        // Inspection succeeded: retain its loader decision even if assets cannot be listed.
+                        conflict = true;
+                        android.util.Log.w("painkiller", "fix compilation paths: " + e);
+                    }
+                    android.util.Log.i("painkiller", "game scripts: " + (scripts.modded ? "modded" : "stock")
+                        + ", " + scripts.changed.size() + " changed" + (conflict ? ", fix compilation skipped" : ""));
+                } catch (IOException | RuntimeException e) {
+                    scripts = null;
+                    android.util.Log.w("painkiller", "game scripts: stock fallback: " + e);
+                }
+                if (!conflict && carried && (fixes || gameplay)) {
+                    try { layer = FixPack.prepare(this, fixes, gameplay); }
+                    catch (IOException | RuntimeException e) {
                         android.util.Log.w("painkiller", "fix compilation: " + e);
                     }
-                    final File ready = layer;
-                    runOnUiThread(() -> {
-                        fixesLayer = ready;
-                        fixesChoice = ready != null ? FixPack.choice(fixes, gameplay) : "";
-                        android.util.Log.i("painkiller", "fix compilation layer " + ready);
-                        if (status != null) status.setVisibility(View.GONE);
+                }
+                final File ready = layer;
+                final GameScripts checked = scripts;
+                final boolean skipped = conflict;
+                runOnUiThread(() -> {
+                    if (generation != scriptsGeneration || ended || started || isFinishing()
+                        || isDestroyed() || current.get() != this) return;
+                    scriptsPreparing = false;
+                    if (launch != preparingLaunch || getIntent() != preparingIntent || !game.equals(gameFolder())
+                        || !Objects.equals(preparingUserdata, userdataDir())
+                        || fixes != launcherFlag("fixes", true) || gameplay != launcherFlag("fixes_gameplay", false)
+                        || !Objects.equals(preparingMount, android.system.Os.getenv("PORT_MOUNT_GAME"))
+                        || !Objects.equals(preparingFd, android.system.Os.getenv("PORT_MOUNT_FD_GAME"))
+                        || !Objects.equals(preparingSidecar, android.system.Os.getenv("PORT_PART_GAME"))) {
+                        fixesChecked = false;
                         startGame();
-                    });
-                }, "FixPack").start();
-                return;
-            }
+                        return;
+                    }
+                    modLoader = checked != null && checked.modLoader;
+                    fixesLayer = ready;
+                    fixesChoice = ready != null ? FixPack.choice(fixes, gameplay) : "";
+                    android.util.Log.i("painkiller", "fix compilation layer " + ready);
+                    if (skipped && (fixes || gameplay)) {
+                        Toast.makeText(this, say(
+                            "Modified game scripts found: the mod's own files are used, Fix Compilation is off",
+                            "Найдены изменённые скрипты: используются файлы мода, Fix Compilation отключён",
+                            "Geänderte Spielskripte gefunden: Die Dateien der Mod werden verwendet, Fix Compilation ist aus",
+                            "Scripts modifiés détectés : les fichiers du mod sont utilisés, Fix Compilation est désactivée",
+                            "Script modificati rilevati: vengono usati i file della mod, Fix Compilation è disattivata",
+                            "Scripts modificados: se usan los archivos del mod, Fix Compilation está desactivado",
+                            "Nalezeny upravené skripty: používají se soubory modu, Fix Compilation je vypnuta",
+                            "Wykryto zmienione skrypty: używane są pliki moda, Fix Compilation jest wyłączone"),
+                            Toast.LENGTH_LONG).show();
+                    }
+                    startGame();
+                });
+            }, "GameScripts").start();
+            return;
         }
         try {
             android.system.Os.setenv("PK_MODS", fixesLayer != null ? fixesLayer.getAbsolutePath() : "", true);
@@ -949,7 +1047,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         boolean upgradeResetColor = false;
         try {
-            UpgradeMigration.Outcome upgrade = GameLanguage.prepareForStart(this, game, userdata);
+            UpgradeMigration.Outcome upgrade = modLoader ? null : GameLanguage.prepareForStart(this, game, userdata);
             if (upgrade != null && upgrade.adopted != null) {
                 Locale deviceLocale = android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0);
                 launchLanguage = GameLanguage.resolve(upgrade.adopted, deviceLocale == null ? "" : deviceLocale.getLanguage());
@@ -997,10 +1095,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         maybeHelp();
     }
 
-    /** The lifted engine reads this overlay before either the stock or gameplay-layer text loader. */
+    /** Only stock loaders receive launcher language/color hooks; preserve mod file identity. */
     private void writeLanguageLoader(File userdata, boolean upgradeResetColor) throws IOException {
         File scripts = new File(userdata, "overlay/Data/LScripts");
         Files.createDirectories(scripts.toPath());
+        File port = new File(scripts, "Port");
+        Files.createDirectories(port.toPath());
+        if (modLoader) {
+            Files.deleteIfExists(new File(scripts, "Loader.lua").toPath());
+            android.util.Log.i("painkiller", "mod loader: original files; launcher language and color reset skipped");
+            return;
+        }
         File temporary = File.createTempFile("loader-", ".tmp", scripts);
         try {
             try (InputStream script = getAssets().open("port/Loader.lua");

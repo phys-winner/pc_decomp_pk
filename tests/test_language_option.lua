@@ -24,7 +24,7 @@ if packaged then
     cases[8][4] = "L\237mite de FPS"
 end
 
-local function start(launcher, available, expected)
+local function start(launcher, available, expected, modLanguage)
     local prefix = string.format("local launcherLanguage = %q\n", launcher)
     -- Simulate stale inputs from a pre-migration profile and overlay.
     gameLanguageChoice = 5
@@ -72,6 +72,7 @@ local function start(launcher, available, expected)
         assert(not string.find(setting, "^set/gameLanguage="))
         table.insert(sent, setting)
     end
+    if modLanguage ~= nil then Cfg.Language = modLanguage or nil end
     dofile(port)
     assert(PortOptions.items.Language == nil)
     local fps = PortOptions.items.FpsCap.text
@@ -106,3 +107,7 @@ local checked = start("cs", false, cases[1])
 assert(table.getn(checked) == 1 and checked[1] == "Czech")
 assert(table.getn(start("xx", true, cases[1])) == 0)
 print("PASS launcher language, stale legacy choice, table fallback, translated Android labels and restart")
+
+-- A mod owns its language; unrecognized and absent values use English port labels.
+start("en", true, cases[1], "reload-custom-language")
+start("en", true, cases[1], false)

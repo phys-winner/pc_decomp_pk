@@ -157,7 +157,7 @@ and writes C into `generated/`. APK packaging builds the shader library, texture
 converter and launcher probe, verifies pinned runtimes, checks signing and 16 KB
 ZIP alignment, and writes `build/android/painkiller.apk` plus a JSON receipt.
 The first build creates `build/android/debug.keystore`; preserve it privately for
-future updates. The APK is a debuggable development build.
+future updates. Release APKs have Android debugging disabled.
 
 Profile-guided builds are optional developer tools (`--pgo-gen`, `--pgo-use`);
 they write to separate directories and require a matching locally trained profile.
@@ -234,7 +234,7 @@ latency; this does not measure the complete input-to-speaker delay.
 ## Local publication artifacts
 
 Keep APKs outside Git in `pub/`, following the same convention as the Heroes V port:
-`painkiller-1.0.0-release-<first-eight-characters-of-apk-sha256>.apk`, with a neighboring
+`painkiller-1.0.1-release-<first-eight-characters-of-apk-sha256>.apk`, with a neighboring
 `.apk.sha256` file. The suffix identifies the APK's content, not a Git commit.
 
 After building, PowerShell can produce these artifacts:
@@ -242,7 +242,7 @@ After building, PowerShell can produce these artifacts:
 ```powershell
 New-Item -ItemType Directory -Path pub -Force | Out-Null
 $apkHash = (Get-FileHash build/android/painkiller.apk -Algorithm SHA256).Hash.ToLowerInvariant()
-$apkName = "painkiller-1.0.0-release-$($apkHash.Substring(0, 8)).apk"
+$apkName = "painkiller-1.0.1-release-$($apkHash.Substring(0, 8)).apk"
 Copy-Item -LiteralPath build/android/painkiller.apk -Destination (Join-Path pub $apkName)
 "$apkHash  $apkName" | Set-Content -LiteralPath (Join-Path pub "$apkName.sha256") -Encoding ascii
 ```

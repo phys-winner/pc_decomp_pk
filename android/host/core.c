@@ -434,6 +434,9 @@ static int in_image(uint32_t va)
     return 0;
 }
 
+#include "pk_menu_safety.h"
+#include "pk_script_recovery.h"
+
 void void_dispatch_init(void)
 {
     for (uint32_t i = 0; i < recomp_dispatch_count; ++i) {
@@ -441,6 +444,9 @@ void void_dispatch_init(void)
             void_fatal("dispatch table not strictly sorted at %u", i);
         void_dispatch_add(recomp_dispatch_table[i].address, recomp_dispatch_table[i].func);
     }
+    pk_menu_safety_install();
+    extern const unsigned pk_script_recovery_abi;
+    void_log("[script] protected engine calls ABI %u", pk_script_recovery_abi);
     void_log("[void] dispatch: %u lifted entries", recomp_dispatch_count);
 }
 

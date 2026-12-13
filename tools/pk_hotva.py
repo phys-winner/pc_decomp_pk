@@ -4,7 +4,7 @@
 
 For each address: llvm-symbolizer gives the innermost function and the line of
 the lifted C (`<stdin>:<line>`, the build compiles the rewritten source from a
-pipe). The line indexes x87_scalar.rewrite(x87_precision.rewrite(src)) of the
+pipe). The line indexes the same build-time rewrites of the
 generated/engine/functions_*.c that defines the function; the nearest
 `/* 0xVA: ... */` comment above it names the guest instruction.
 """
@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import x87_precision  # noqa: E402
 import x87_scalar  # noqa: E402
+import script_recovery  # noqa: E402
+import engine_files  # noqa: E402
 
 NDK_BIN = Path.home() / "AppData/Local/Android/Sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin"
 _sources = {}
@@ -29,8 +31,10 @@ def source_of(func):
     pat = re.compile(rb"^[^\n;]*\b" + re.escape(func.encode()) + rb"\([^;]*$", re.M)
     for path in sorted((ROOT / "generated/engine").glob("functions_*.c")):
         raw = path.read_bytes()
+        raw = x87_scalar.rewrite(x87_precision.rewrite(raw))
+        raw = engine_files.rewrite(script_recovery.rewrite(raw))
         if func.encode() + b"(" in raw and pat.search(raw):
-            text = x87_scalar.rewrite(x87_precision.rewrite(raw)).decode("utf-8", "replace").split("\n")
+            text = raw.decode("utf-8", "replace").split("\n")
             _sources[func] = (path.name, text)
             return _sources[func]
     _sources[func] = None
