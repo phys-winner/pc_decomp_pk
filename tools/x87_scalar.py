@@ -16,7 +16,7 @@ _SI = re.compile(br"(?<![A-Za-z0-9_])g_st_i64\[([0-7])\]")
 _FN = re.compile(br"(?m)^void (sub_[0-9A-Fa-f]+)\(void\) \{")
 _KEEP = re.compile(
     br"fp_push|fp_pop|fp_xch|fp_push_i64|_st\[|g_st_i64\[|void_fpu_|_fpu_cmp|FPU_"
-    br"|RECOMP_EH_ENTER|RECOMP_MSVC_SETJMP|RECOMP_SETJMP|CPUID\(|RECOMP_RET_JUMP\("
+    br"|lift32_|fp_occupy|RECOMP_EH_ENTER|RECOMP_MSVC_SETJMP|RECOMP_SETJMP|CPUID\(|RECOMP_RET_JUMP\("
 )
 
 

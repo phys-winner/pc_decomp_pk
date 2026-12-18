@@ -13,7 +13,8 @@
  * Mesa's variables: only what this game needs is set. <storage>/vulkan.env (beside the profile
  * folder, e.g. /sdcard/Painkiller/vulkan.env) holds NAME=VALUE lines for TU_, FD_, IR3_, PAN_,
  * PANVK_, MESA_ and VK_ variables for diagnostics. TU_DEBUG=sysmem, which The Sims 2 needs on
- * Adreno 6xx, is not set here: it was not measured with this game. */
+ * Adreno 6xx, is not set here: on an Adreno 618 this game
+ * ran both modes without a device loss, and tiles were faster. */
 #define VK_NO_PROTOTYPES 1
 #include "pkr_internal.h"
 #include "pkr_vkdriver.h"

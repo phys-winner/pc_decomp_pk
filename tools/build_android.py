@@ -327,6 +327,12 @@ def main():
             if args.nan_trace:
                 payload = nan_trace.rewrite(payload)
             cmd = [str(CLANG), "-I", str(source.parent), *flags, "-x", "c"]
+        if generated in source.parents:
+            # Retain exactly the transformed bytes supplied to clang for the carry audit.
+            compile_input = out.parent / 'compile-inputs' / source.relative_to(generated)
+            compile_input.parent.mkdir(parents=True, exist_ok=True)
+            if not compile_input.is_file() or compile_input.read_bytes() != payload:
+                compile_input.write_bytes(payload)
         digest = hashlib.sha256(payload + b"\0x87-scalar-3\0" + json.dumps(flags).encode()).hexdigest()
         # A stamp holds the hashes of the project headers the object was built
         # with (from clang -MD), so a changed header recompiles its includers.

@@ -1624,8 +1624,29 @@ static int pk_pin8(uint32_t va, const uint8_t expect[8])
     return 1;
 }
 
+/* The scroll bar of the open page (the key binding lists), 0 without one. */
+enum { PK_SCROLLER_VTABLE = 0x102AEC30u, PK_SCROLLER_VISIBLE = 137u, PK_SCROLLER_MIN = 308u,
+       PK_SCROLLER_MAX = 312u, PK_SCROLLER_VALUE = 316u };
+static uint32_t pk_scroller_found;  /* by pk_menu_text_edit's walk */
+static int pk_menu_scroller;        /* a page with a scroll bar is open */
+static int pk_menu_scroll_rows;     /* rows asked by the gamepad, down is positive */
+
+static void pk_menu_scroll_drain(int menu)
+{
+    uint32_t bar = menu ? pk_scroller_found : 0;
+    __atomic_store_n(&pk_menu_scroller, bar != 0, __ATOMIC_RELEASE);
+    int rows = __atomic_exchange_n(&pk_menu_scroll_rows, 0, __ATOMIC_ACQ_REL);
+    if (!bar || !rows) return;
+    int low = (int)MEM32(bar + PK_SCROLLER_MIN), high = (int)MEM32(bar + PK_SCROLLER_MAX);
+    int value = (int)MEM32(bar + PK_SCROLLER_VALUE) + rows;
+    if (value > high) value = high;
+    if (value < low) value = low;
+    MEM32(bar + PK_SCROLLER_VALUE) = (uint32_t)value;
+}
+
 static uint32_t pk_menu_text_edit(void)
 {
+    pk_scroller_found = 0;
     if (!void_vm_readable(0x14FEBE68u, 4)) return 0;
     uint32_t engine = MEM32(0x14FEBE68u);
     if (!engine || !void_vm_readable(engine + 0xF0u, 4)) return 0;
@@ -1640,6 +1661,8 @@ static uint32_t pk_menu_text_edit(void)
         uint32_t item = MEM32(items + i * 4u);
         if (!item || !void_vm_readable(item, PK_TEXT_EDIT_FLAG + 1u)) continue;
         uint32_t vtable = MEM32(item);
+        if (vtable == PK_SCROLLER_VTABLE && void_vm_readable(item, PK_SCROLLER_VALUE + 4u) && MEM8(item + PK_SCROLLER_VISIBLE))
+            pk_scroller_found = item;
         if ((vtable == PK_TEXT_VTABLE || vtable == PK_PASSWORD_VTABLE ||
              vtable == PK_NUMBER_VTABLE) && MEM8(item + PK_TEXT_EDIT_FLAG)) return item;
     }
@@ -1652,6 +1675,43 @@ static pk_text_event pk_text_q[64];
 static int pk_text_head, pk_text_tail;
 static uint64_t pk_text_target;
 static int pk_menu_key_capture;
+int pk_pad_page;    /* the Gamepad page is open (pk_port.c) */
+
+/* A row of the key binding list (MenuItemTypes.ControlCfg, vtable 102B2098): +428 is 1 or 2 while
+ * its first or second cell waits for a key. */
+enum { PK_KEY_LIST_EVENT = 0x100678B0u, PK_KEY_LIST_VTABLE = 0x102B2098u, PK_KEY_LIST_WAIT = 428u,
+       PK_PAD_KEY = 0xC3u };
+static uint32_t pk_key_list;        /* game thread */
+static void_fn pk_key_list_original;
+static uint32_t pk_pad_key;         /* a pad button for the waiting cell: DirectInput has no such key */
+
+static int pk_key_list_waits(void)
+{
+    uint32_t item = pk_key_list;
+    if (!item || !void_vm_readable(item, PK_KEY_LIST_WAIT + 4u) || MEM32(item) != PK_KEY_LIST_VTABLE) return 0;
+    uint32_t cell = MEM32(item + PK_KEY_LIST_WAIT);
+    return cell == 1 || cell == 2;
+}
+
+/* thiscall (event, key, data); event 2 = pressed. On the Gamepad page only pad buttons are stored:
+ * a click marks the cell under it anew (or none) instead of becoming "Left Mouse Button". */
+static void pk_key_list_event(void)
+{
+    uint32_t item = g_ecx, key = MEM32(g_esp + 8);
+    if (__atomic_load_n(&pk_pad_page, __ATOMIC_ACQUIRE) && MEM32(item + PK_KEY_LIST_WAIT)) {
+        if (key == 1) {
+            if (MEM32(g_esp + 4) == 2) MEM32(item + PK_KEY_LIST_WAIT) = 0;
+        } else if (key != 27 && (key < PK_PAD_KEY || key > PK_PAD_KEY + 15u)) {
+            MEM32(g_esp + 4) = 0;
+            MEM32(g_esp + 8) = 0;
+        }
+    }
+    pk_key_list_original();
+    /* Every row is a widget of its own and gets each event: keep the one that waits. */
+    uint32_t cell = MEM32(item + PK_KEY_LIST_WAIT);
+    if (cell) pk_key_list = item;
+    else if (pk_key_list == item) pk_key_list = 0;
+}
 
 static void pk_text_enqueue(uint32_t codepoint)
 {
@@ -1674,14 +1734,58 @@ static void pk_editor_call(uint32_t va, uint32_t item, int nargs, const uint32_t
     void_regs_load(&regs);
 }
 
+/* The gamepad's buttons as keys of the engine's input system (GEngine +0xE0), so its key
+ * binding widget can show and store them: PhysicalInput.PAD_KEY + bit. The names by code are
+ * arrays of String {text, size, capacity}: the shown ones, then the English ones that Cfg keeps
+ * (PortMenu.padButtons in Port.lua). */
+static void pk_pad_names(void)
+{
+    enum { PAD_KEY = PK_PAD_KEY, SHOWN = 1027, ENGLISH = 1795, STRING_CTOR = 0x1000D1D0 };
+    static const char *const names[16][2] = {{"A", "PadA"}, {"B", "PadB"}, {"X", "PadX"}, {"Y", "PadY"},
+        {"LB", "PadLB"}, {"RB", "PadRB"}, {"LT", "PadLT"}, {"RT", "PadRT"}, {"Back", "PadBack"},
+        {"Start", "PadStart"}, {"L3", "PadL3"}, {"R3", "PadR3"}, {"D-pad Up", "PadUp"},
+        {"D-pad Down", "PadDown"}, {"D-pad Left", "PadLeft"}, {"D-pad Right", "PadRight"}};
+    static uint32_t named, marker;
+    if (!void_vm_readable(0x14FEBE68u, 4)) return;
+    uint32_t engine = MEM32(0x14FEBE68u);
+    if (!engine || !void_vm_readable(engine + 0xE0u, 4)) return;
+    uint32_t input = MEM32(engine + 0xE0u);
+    if (!input || !void_vm_readable(input + 4u * (ENGLISH + 3 * 256) - 4u, 4)) return;
+    uint32_t last = input + 4u * (ENGLISH + 3 * (PAD_KEY + 15));
+    if (input == named && MEM32(last) == marker) return;
+    for (uint32_t i = 0; i < 16; ++i) {
+        for (uint32_t j = 0; j < 2; ++j) {
+            uint32_t text = void_gstrdup(names[i][j]);
+            pk_editor_call(STRING_CTOR, input + 4u * ((j ? ENGLISH : SHOWN) + 3 * (PAD_KEY + i)), 1, &text);
+        }
+    }
+    named = input;
+    marker = MEM32(last);
+    if (!pk_key_list_original) {
+        pk_key_list_original = void_dispatch_find(PK_KEY_LIST_EVENT);
+        if (pk_key_list_original) void_dispatch_add(PK_KEY_LIST_EVENT, pk_key_list_event);
+    }
+    void_log("[pad] 16 buttons named for the key binding page");
+}
+
 /* Drained on the game thread from the message pump, where the guest stack is live. */
 void pk_text_drain(void)
 {
     extern int pk_port_state(void);
     int menu = game_started && (pk_port_state() & 1);
+    if (menu) pk_pad_names();
     uint32_t item = menu ? pk_menu_text_edit() : 0;
-    /* The stock key binding widget sets this byte while waiting for a key. */
-    int capturing = menu && void_vm_readable(0x103E9D88u, 1) && MEM8(0x103E9D88u);
+    pk_menu_scroll_drain(menu);
+    /* The stock single key widget sets this byte while waiting for a key; the list has its own state. */
+    int listing = menu && pk_key_list_waits();
+    int capturing = listing || (menu && void_vm_readable(0x103E9D88u, 1) && MEM8(0x103E9D88u));
+    uint32_t pad_key = __atomic_exchange_n(&pk_pad_key, 0, __ATOMIC_ACQ_REL);
+    if (pad_key && listing && __atomic_load_n(&pk_pad_page, __ATOMIC_ACQUIRE)) {
+        const uint32_t args[3] = {2, pad_key, 0};
+        pk_editor_call(PK_KEY_LIST_EVENT, pk_key_list, 3, args);
+        capturing = pk_key_list_waits();
+        void_log("[pad] button %u bound on the key page", pad_key - PK_PAD_KEY);
+    }
     __atomic_store_n(&pk_menu_key_capture, item != 0 || capturing, __ATOMIC_RELEASE);
     uint32_t vtable = item ? MEM32(item) : 0;
     uint32_t kind = vtable == PK_PASSWORD_VTABLE ? 2 : vtable == PK_NUMBER_VTABLE ? 3 : 1;
@@ -1734,6 +1838,16 @@ JNIEXPORT jlong JNICALL Java_org_painkiller_port_GameActivity_nativeTextEditorTa
     return (jlong)__atomic_load_n(&pk_text_target, __ATOMIC_ACQUIRE);
 }
 
+/* Scrolls the open page's list by rows; false when the page has no scroll bar. */
+JNIEXPORT jboolean JNICALL Java_org_painkiller_port_GameActivity_nativeListScroll(JNIEnv *env, jclass type, jint rows)
+{
+    (void)env;
+    (void)type;
+    if (!__atomic_load_n(&pk_menu_scroller, __ATOMIC_ACQUIRE)) return JNI_FALSE;
+    if (rows) __atomic_fetch_add(&pk_menu_scroll_rows, rows, __ATOMIC_ACQ_REL);
+    return JNI_TRUE;
+}
+
 JNIEXPORT jboolean JNICALL Java_org_painkiller_port_GameActivity_nativeMenuKeyCapture(JNIEnv *env, jclass type)
 {
     (void)env;
@@ -1752,6 +1866,10 @@ JNIEXPORT void JNICALL Java_org_painkiller_port_GameActivity_nativeKey(JNIEnv *e
 {
     (void)env;
     (void)type;
+    if (vk >= (jint)PK_PAD_KEY && vk < (jint)PK_PAD_KEY + 16) {
+        if (down) __atomic_store_n(&pk_pad_key, (uint32_t)vk, __ATOMIC_RELEASE);
+        return;
+    }
     if (vk > 0 && vk < 256) void_input_key((uint32_t)vk, down);
 }
 

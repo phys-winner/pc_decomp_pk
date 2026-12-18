@@ -61,6 +61,7 @@ uint32_t void_call_guest_this(uint32_t va, uint32_t this_ptr, int nargs, const u
 }
 void void_regs_save(void_regs *regs) { (void)regs; }
 void void_regs_load(const void_regs *regs) { (void)regs; }
+int pk_pad_page;
 void pk_text_drain(void) {}
 void crashday_text_editor_request(uint32_t epoch) { (void)epoch; }
 int void_android_touch_only(void) { return 1; }

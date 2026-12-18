@@ -85,7 +85,7 @@
       },
       "tools/lift/lift32.py": {
         "source": "tools/lift/lift32.py",
-        "sha256": "26696a8782e0681f655a7828eff1bbdae820d725db82da734b93f5c2e43a5d08"
+        "sha256": "d1a11a9cc225f3395ae6eae8b0f5e5699738d8fadf70a5905e9a787101a7a046"
       },
       "tools/lift/lift32_cpu.py": {
         "source": "tools/lift/lift32_cpu.py",
@@ -93,7 +93,7 @@
       },
       "tools/lift/lift32_sse.py": {
         "source": "tools/lift/lift32_sse.py",
-        "sha256": "8b119f88689d3c518616ac696c959964449ee1cb776bca0393d193ab943069f1"
+        "sha256": "0acf46beed6259582208dd3243982aff66ff05b98f625a75872fa1c2162fb144"
       },
       "tools/lift/lift64_cpu.py": {
         "source": "tools/lift/lift64_cpu.py",

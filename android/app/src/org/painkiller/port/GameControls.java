@@ -616,7 +616,8 @@ final class GameControls extends View {
         layoutScale = TouchLayout.fitScale(scale, height() / dp);
         boolean gameplay = editing || playing;
         // The original HUD covers the whole surface; insets only bound the controls.
-        if (gameplay) TouchLayout.reserveHud(0, 0, getWidth(), getHeight(), reserved);
+        if (gameplay) TouchLayout.reserveHud(pictureLeft(), pictureTop(),
+            pictureLeft() + pictureWidth(), pictureTop() + pictureHeight(), reserved);
         if (playing && !editing && !hidden[TouchLayout.STICK]) {
             float[] at = stickAnchor();
             float r = stickRadius();
@@ -802,7 +803,7 @@ final class GameControls extends View {
         if ((cursorContext & 3) == MODE_NONE) return;
         boolean gameplay = playing && touchVisible;
         int control = TouchLayout.pressTarget(gameplay ? hit(x, y) : -1, gameplay && weaponSwipe,
-            edgeId < 0 && inBackEdge(x, y), x, y, getWidth(), getHeight(), hudScale);
+            edgeId < 0 && inBackEdge(x, y), x - pictureLeft(), y - pictureTop(), pictureWidth(), pictureHeight(), hudScale);
         if (control == TouchLayout.AMMO_HUD) {
             if (weapon.pointer < 0)
                 input.ammoDown(id, x, y, time, getWidth(), ViewConfiguration.get(getContext()).getScaledTouchSlop());
@@ -882,11 +883,22 @@ final class GameControls extends View {
      * cursor there (input.c). The cursor stays inside the screen edges the engine clips it to.
      */
     private boolean uiPointer(float x, float y) {
-        float w = getWidth(), h = getHeight();
+        float w = pictureWidth(), h = pictureHeight();
+        x -= pictureLeft();
+        y -= pictureTop();
         if (w <= 0 || h <= 0) return false;
         float insetX = Math.min(w * .5f, 4 * dp), insetY = Math.min(h * .5f, 4 * dp);
         return GameActivity.nativePointer(clamp(x, insetX, w - insetX) / w, clamp(y, insetY, h - insetY) / h, false);
     }
+    /** The game's picture: this view, or a narrower one in its middle (PortDisplay.picture). */
+    private View picture;
+    void setPicture(View view) { picture = view; }
+    private boolean hasPicture() { return picture != null && picture.getWidth() > 0 && picture.getHeight() > 0; }
+    int pictureLeft() { return hasPicture() ? picture.getLeft() : 0; }
+    int pictureTop() { return hasPicture() ? picture.getTop() : 0; }
+    int pictureWidth() { return hasPicture() ? picture.getWidth() : getWidth(); }
+    int pictureHeight() { return hasPicture() ? picture.getHeight() : getHeight(); }
+
     private void uiDown(int id, float x, float y) {
         if (menuId >= 0) return;
         GameActivity.nativeMenuCursor(false);

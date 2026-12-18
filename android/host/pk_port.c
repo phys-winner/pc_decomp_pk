@@ -90,16 +90,18 @@ void pk_port_movie_pump(void)
     pk_movie_ns = now_ns();
 }
 
-/* ---------------------------------------------------------------- OpenSpy
- * GameSpy's servers are gone; OpenSpy runs the same protocol under openspy.net.
- * Every "gamespy.com" host name in Engine.dll (master and available-check servers,
- * NAT negotiation, MOTD) becomes "openspy.net", the same length, in the mapped image
- * before any code runs. The player's files stay unchanged. */
+/* ----------------------------------------------------------- master server
+ * GameSpy's servers are gone and so is OpenSpy, which replaced them until December 2026.
+ * UniSpy (unispy.net) runs the same protocol: registration of a server (QR2, UDP 27900), the
+ * encrypted server list (TCP 28910) and NAT negotiation, with the game's own key.
+ * Every "gamespy.com" host name in Engine.dll becomes "unispy.net" in the mapped image before
+ * any code runs. The new name is one byte shorter, so the rest of the string moves down.
+ * The player's files stay unchanged. */
 void pk_port_image_mapped(const char *name, uint32_t base, uint32_t size)
 {
     if (strcasecmp(name, "Engine.dll")) return;
-    static const char from[] = "gamespy.com", to[] = "openspy.net";
-    const uint32_t n = sizeof from - 1;
+    static const char from[] = "gamespy.com", to[] = "unispy.net";
+    const uint32_t n = sizeof from - 1, m = sizeof to - 1;
     uint32_t end = base + (size < 0x800000u ? size : 0x800000u), count = 0;
     for (uint32_t page = base; page < end; page += 0x1000u) {
         if (!void_vm_readable(page, 0x1000u) || !void_vm_writable(page, 0x1000u)) continue;
@@ -107,12 +109,15 @@ void pk_port_image_mapped(const char *name, uint32_t base, uint32_t size)
         uint32_t limit = page + 0x1000u + n <= end ? 0x1000u : end - page - n;
         for (uint32_t i = 0; i < limit; ++i) {
             if (p[i] != 'g' || memcmp(p + i, from, n)) continue;
-            if (page + i + n > end || !void_vm_writable(page + i, n)) continue;
-            memcpy(p + i, to, n);
+            uint32_t tail = n; /* up to and including the terminator */
+            while (tail < 256u && page + i + tail < end && void_vm_readable(page + i + tail, 1) && p[i + tail]) ++tail;
+            if (tail == 256u || page + i + tail >= end || !void_vm_writable(page + i, tail + 1u)) continue;
+            memcpy(p + i, to, m);
+            memmove(p + i + m, p + i + n, tail + 1u - n);
             ++count;
         }
     }
-    void_log("[port] multiplayer: %u GameSpy host names of Engine.dll point to openspy.net", count);
+    void_log("[port] multiplayer: %u GameSpy host names of Engine.dll point to unispy.net", count);
 }
 
 /* ------------------------------------------------------------------ touch
@@ -769,8 +774,11 @@ void pk_port_command(const char *name)
         __atomic_store_n(&port_installed, 1, __ATOMIC_RELEASE);
     } else if (!strcmp(clean, "rejoin")) {
         port_rejoin = 1;
-    } else if (!strcmp(clean, "edit_layout") || !strcmp(clean, "restart")) {
+    } else if (!strcmp(clean, "edit_layout") || !strcmp(clean, "restart") ||
+               !strcmp(clean, "pad_page_on") || !strcmp(clean, "pad_page_off")) {
         char line[64];
+        extern int pk_pad_page;
+        if (!strncmp(clean, "pad_page_", 9)) __atomic_store_n(&pk_pad_page, !strcmp(clean, "pad_page_on"), __ATOMIC_RELEASE);
         snprintf(line, sizeof line, "!%s", clean);
         port_emit_locked(line);
     }

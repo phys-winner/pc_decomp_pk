@@ -119,6 +119,7 @@ char *void_path_to_host(const char *path);
     impl += '\n#include "' + (ROOT / 'tests/test_script_recovery.c').as_posix() + '"\n'
     with tempfile.TemporaryDirectory(prefix="pk-lua-recovery-") as temp:
         folder = Path(temp)
+        (folder / "instruction_math.h").write_bytes((ROOT / "android/runtime/instruction_math.h").read_bytes())
         for name, text in (("runtime.h", runtime), ("common.h", common), ("lifted.c", lifted), ("fixture.c", impl)):
             (folder / name).write_text(text, encoding="utf-8")
         for opt in ("-O0", "-O2"):

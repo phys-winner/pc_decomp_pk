@@ -102,13 +102,20 @@ static void asin_body(void) { double x = g_st[0]; set_st0(fabs(x) < 1.0 ? atan2(
 
 /* Check mode: the native body runs on a snapshot of the x87 window, the
  * snapshot is put back, the lifted body runs and its result stays. */
-typedef struct { int sp, top; double st[8]; int64_t si[8]; uint32_t esp, eax, edx; } x87_snap;
+typedef struct {
+    int sp, top; double st[8]; int64_t si[8]; uint32_t esp, eax, edx;
+    uint16_t cw, sw, tw; unsigned top_bias; int comparison;
+    uint64_t round_mask, store_mask;
+} x87_snap;
 
 static void take(x87_snap *s)
 {
     s->sp = g_fp_sp; s->top = g_fp_top;
     memcpy(s->st, g_st, sizeof s->st); memcpy(s->si, g_st_i64, sizeof s->si);
     s->esp = g_esp; s->eax = g_eax; s->edx = g_edx;
+    s->cw = g_fpu_cw; s->sw = g_fpu_sw; s->tw = g_fpu_tw;
+    s->top_bias = g_fpu_top_bias; s->comparison = void_fpu_cmp;
+    s->round_mask = g_fp_round_mask; s->store_mask = g_fp_store_mask;
 }
 
 static void put(const x87_snap *s)
@@ -116,6 +123,9 @@ static void put(const x87_snap *s)
     g_fp_sp = s->sp; g_fp_top = s->top;
     memcpy(g_st, s->st, sizeof s->st); memcpy(g_st_i64, s->si, sizeof s->si);
     g_esp = s->esp; g_eax = s->eax; g_edx = s->edx;
+    g_fpu_cw = s->cw; g_fpu_sw = s->sw; g_fpu_tw = s->tw;
+    g_fpu_top_bias = s->top_bias; void_fpu_cmp = s->comparison;
+    g_fp_round_mask = s->round_mask; g_fp_store_mask = s->store_mask;
 }
 
 static int same_double(double a, double b) { return (a != a && b != b) || !memcmp(&a, &b, 8); }

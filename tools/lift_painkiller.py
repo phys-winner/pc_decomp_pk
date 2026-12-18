@@ -10,7 +10,7 @@ import pefile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from lift_game import (collect_functions, emit_dispatch, emit_functions, analyze_pe,  # noqa: E402
+from lift_game import (BoundedDisassembler, collect_functions, emit_dispatch, emit_functions, analyze_pe,  # noqa: E402
                        complete_eh_owner, function_dispatch_targets)
 from bisect import bisect_left  # noqa: E402
 from pe_rebase import rebase_image  # noqa: E402
@@ -628,7 +628,8 @@ def wrap_engine_color_cells(directory):
         "    RECOMP_CALL(sub_1008B830); /* 0x10065ABA: call 0x1008b830 */"
     )
     width_store = (
-        "    MEM32(esi + 0xD8) = (uint32_t)(int32_t)fp_to_int(fp_pop());"
+        "    { uint64_t _q = lift32_fist_status(_st[0], g_st_i64[0], 32, _fpu_cw, 0);"
+        " lift32_write(ADDR(esi + 0xD8), _q, 4); (void)fp_pop(); }"
         " /* 0x10065B21: fistp dword ptr [esi + 0xd8] */"
     )
     mouse_load = (
@@ -772,12 +773,12 @@ def wrap_engine_hud_fit(directory):
     )
     checkbox = (
         (
-            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE0); /* 0x10065177: fmul dword ptr [esi + 0xe0] */",
-            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE4); /* 0x10065177: fmul dword ptr [esi + 0xe0] */",
+            "_st[0] *= (double)*(float*)ADDR(esi + 0xE0); /* 0x10065177: fmul dword ptr [esi + 0xe0] */",
+            "_st[0] *= (double)*(float*)ADDR(esi + 0xE4); /* 0x10065177: fmul dword ptr [esi + 0xe0] */",
         ),
         (
-            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE0); /* 0x10065391: fmul dword ptr [esi + 0xe0] */",
-            "    _st[0] *= (double)*(float*)ADDR(esi + 0xE4); /* 0x10065391: fmul dword ptr [esi + 0xe0] */",
+            "_st[0] *= (double)*(float*)ADDR(esi + 0xE0); /* 0x10065391: fmul dword ptr [esi + 0xe0] */",
+            "_st[0] *= (double)*(float*)ADDR(esi + 0xE4); /* 0x10065391: fmul dword ptr [esi + 0xe0] */",
         ),
     )
     patches = [(_hud_fit_anchor(line), _hud_fit_quad(line, "pk_hud_fit_right")) for line in right_calls]
@@ -899,7 +900,7 @@ def wrap_engine_chapter_map_labels(directory):
     """Keep map labels proportional, positioned in the artwork's 1024x768 grid."""
     map_labels = "void sub_100438D0(void) {"
     font_draw = "void sub_1008D5C0(void) {"
-    font_size = "    _st[0] *= _st[1]; /* 0x10090D03: fmul st(1) */"
+    font_size = "    { g_st_i64[0] = 0; /* invalidate FILD shadow */ _st[0] *= _st[1]; /* 0x10090D03: fmul st(1) */ }"
     line_height = "    RECOMP_FLAGS_IN();\n    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);\n    ebx = 0; /* 0x100439D8: xor ebx, ebx */"
     glyph_scales = "L_1008D9F9:\n    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);"
     newline_advance = "    eax = MEM32(eax); /* 0x1008DA33: mov eax, dword ptr [eax] */"
@@ -1063,6 +1064,40 @@ def wrap_engine_native(directory, wraps=NATIVE_WRAPS):
         raise SystemExit(f"engine native wrap missing or duplicated: {missing} {found}")
 
 
+def switch_data(pe, info, raw, jump_tables):
+    """Relocated code pointers that are switch data, not entries.
+
+    MSVC keeps jump tables and their byte index tables in .text. Their relocated addresses
+    and arms look like code pointers, but a table decodes to garbage that runs into the next
+    function, and the arms are already blocks of the function that owns the switch. Arms of a
+    table the decoder does not resolve stay candidates: they are reached through dispatch.
+    """
+    base = pe.OPTIONAL_HEADER.ImageBase
+    decoder = BoundedDisassembler(raw, info.image_base, info.sections, jump_tables=jump_tables)
+    drop = set()
+    for block in getattr(pe, "DIRECTORY_ENTRY_BASERELOC", []):
+        for relocation in block.entries:
+            if relocation.type != 3 or not code_address(pe, base + relocation.rva):
+                continue
+            head = pe.get_data(relocation.rva - 3, 7)
+            if len(head) != 7:
+                continue
+            table = struct.unpack_from("<I", head, 3)[0]
+            if not code_address(pe, table):
+                continue
+            if head[:2] == b"\xff\x24" and head[2] & 0xC7 == 0x85:  # jmp [index*4 + table]
+                decoder._windows, decoder._start = 0, base + relocation.rva - 3
+                jump = next(iter(decoder.disassemble_at(decoder._start, max_bytes=7)), None)
+                arms = decoder.jump_table_targets(jump) if jump is not None and jump.is_jump else []
+                if arms:
+                    drop.add(table)
+                    drop.update(arms)
+            elif head[:2] == b"\x0f\xb6" and head[2] & 0xC0 == 0x80 or (
+                    head[1] == 0x8A and head[2] & 0xC0 == 0x80):  # movzx r32 / mov r8, [index + table]
+                drop.add(table)
+    return drop
+
+
 def prune_unreachable(spec, pe, decoder, imports, functions, roots):
     """Keep the functions the port can reach (spec "prune"); the rest is not emitted.
 
@@ -1155,7 +1190,10 @@ def lift_spec(spec):
     binary, image_hash = prepare(spec)
     pe = pefile.PE(str(binary))
     roots, candidates = metadata_roots(pe)
-    print(f'{spec["name"]}: {len(roots)} metadata roots, {len(candidates)} candidates', flush=True)
+    data = switch_data(pe, analyze_pe(str(binary)), binary.read_bytes(), module_jump_tables(spec)) - roots
+    print(f'{spec["name"]}: {len(roots)} metadata roots, {len(candidates)} candidates, '
+          f'{len(candidates & data)} of them switch data', flush=True)
+    candidates -= data
     info, imports, decoder, functions, rejected = collect_functions(
         binary, [], roots, label=spec["file"], compact=True, pointer_entries=(),
         jump_tables=module_jump_tables(spec), optional_entries=candidates)

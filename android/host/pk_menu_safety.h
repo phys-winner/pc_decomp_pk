@@ -119,6 +119,23 @@ PK_MENU_SAFE_WRAPPER(23)
 PK_MENU_SAFE_WRAPPER(24)
 #undef PK_MENU_SAFE_WRAPPER
 
+/* PMENU.AddServerToList uses the server browser of the open list (item +360). The engine
+ * creates none while the master reports the game as unavailable (GEngine +380), and the
+ * browser's functions do not check for NULL. */
+static void_fn pk_add_server_original;
+static void pk_add_server_to_list(void)
+{
+    uint32_t engine = MEM32(0x14FEBE68u);
+    if (!engine || !MEM8(engine + 380u)) {
+        void_log("[port] server list: no server browser, server not added");
+        g_eax = 0;
+        g_esp += 4;
+        return;
+    }
+    void_log("[port] server list: asking a known server directly");
+    pk_add_server_original();
+}
+
 static void pk_menu_safety_install(void)
 {
     static void_fn wrappers[] = {pk_menu_safe_0, pk_menu_safe_1, pk_menu_safe_2,
@@ -132,6 +149,10 @@ static void pk_menu_safety_install(void)
         if (entry->original) continue;
         entry->original = void_dispatch_find(entry->va);
         if (entry->original) void_dispatch_add(entry->va, wrappers[i]);
+    }
+    if (!pk_add_server_original) {
+        pk_add_server_original = void_dispatch_find(0x1007E3B0u);
+        if (pk_add_server_original) void_dispatch_add(0x1007E3B0u, pk_add_server_to_list);
     }
 }
 #endif

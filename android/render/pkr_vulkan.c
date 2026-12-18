@@ -806,6 +806,13 @@ static void vk_tex_upload(pkr_device *d, pkr_texture *pt, uint32_t face, uint32_
     if (t->compressed) { row = pkr_format_pitch(pt->fmt, w); rows = pkr_format_rows(pt->fmt, h); }
     else { row = w * texel_bytes(pt); rows = h; }
     uint32_t slices = t->kind == PKR_TEX_3D ? (depth ? depth : 1) : 1;
+    /* outside the level the clamped extent below would wrap to a huge copy, which the GPU faults on */
+    uint32_t level_w = t->width >> level ? t->width >> level : 1, level_h = t->height >> level ? t->height >> level : 1;
+    if (level >= t->levels || !w || !h || x >= level_w || y >= level_h) {
+        static int logged;
+        if (logged++ < 8) LOGVK("texture upload outside its level skipped: %ux%u level %u at %u,%u size %ux%u", t->width, t->height, level, x, y, w, h);
+        return;
+    }
     uint32_t total = row * rows * slices;
     if (!pitch) pitch = row;
     if (!slice) slice = pitch * rows;
@@ -843,12 +850,11 @@ static void vk_tex_upload(pkr_device *d, pkr_texture *pt, uint32_t face, uint32_
     c.imageSubresource.baseArrayLayer = t->kind == PKR_TEX_CUBE ? face : 0;
     c.imageSubresource.layerCount = 1;
     c.imageOffset.x = (int32_t)x; c.imageOffset.y = (int32_t)y; c.imageOffset.z = (int32_t)z;
-    uint32_t lw = t->width >> level, lh = t->height >> level;
-    if (!lw) lw = 1;
-    if (!lh) lh = 1;
-    /* block formats copy whole blocks: clamp to the level */
-    c.imageExtent.width = x + w > lw ? lw - x : w;
-    c.imageExtent.height = y + h > lh ? lh - y : h;
+    /* block formats copy whole blocks: clamp to the level (the staging rows keep the requested width) */
+    if (!t->compressed) { c.bufferRowLength = w; c.bufferImageHeight = h; }
+    else { c.bufferRowLength = (w + 3) & ~3u; c.bufferImageHeight = (h + 3) & ~3u; }
+    c.imageExtent.width = w > level_w - x ? level_w - x : w;
+    c.imageExtent.height = h > level_h - y ? level_h - y : h;
     c.imageExtent.depth = slices;
     vkCmdCopyBufferToImage(cb, src_buf, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     transition(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -2426,7 +2432,11 @@ static int vk_query_result(pkr_device *d, pkr_query *q, int *visible)
 static void vk_query_destroy(pkr_device *d, pkr_query *q)
 {
     (void)d;
-    if (open_query == q->backend) open_query = NULL;
+    if (open_query == q->backend) {
+        /* the pass still has it open: an unpaired vkCmdBeginQuery makes the command buffer invalid */
+        if (V.qpool && V.pass_active) vkCmdEndQuery(main_cb(), V.qpool, open_query->index);
+        open_query = NULL;
+    }
     free(q->backend);
     q->backend = NULL;
 }

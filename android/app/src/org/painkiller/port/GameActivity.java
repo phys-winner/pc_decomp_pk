@@ -123,6 +123,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     static native void nativePreviousExit(int reason);
     static native long nativeTextEditorTarget();
     static native boolean nativeMenuKeyCapture();
+    /** Scrolls the open menu page's list by rows (down is positive); false without a scroll bar. */
+    static native boolean nativeListScroll(int rows);
     static native void nativeText(String text);
     static native void nativeDelete();
     static native void nativeTextEditorClose();
@@ -258,11 +260,20 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         hideSystemUi();
         phoneInterface();
-        SurfaceView surface = new SurfaceView(this);
+        /* The chosen format of the picture ("aspect" = width * 100 + height, 0 the whole screen). The
+           game gets this view's size at its start, so a change applies after a restart. */
+        final int aspect = prefs().getInt("aspect", 0);
+        SurfaceView surface = new SurfaceView(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int[] size = PortDisplay.picture(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec), aspect);
+                setMeasuredDimension(size[0], size[1]);
+            }
+        };
         surface.getHolder().addCallback(this);
         surface.setFocusable(false);
         controls = new GameControls(this);
         controls.setHost(this);
+        controls.setPicture(surface);
         controls.setBackAction(this::backFromEdge);
         gyro = new GyroInput(controls);
         physical = new PhysicalInput(this, controls, controls, new PhysicalInput.Host() {
@@ -285,7 +296,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             surface.setForceDarkAllowed(false);
         }
         /* The SurfaceView punches a hole. An opaque background fills that hole and hides the GL buffer. */
-        frame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        frame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         frame.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         attachEditor(frame);
         attachStatus(frame);
@@ -1346,6 +1357,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         out.append("fixesGameplay=").append(fixesChoice.contains("gameplay") ? 1 : 0).append('\n');
         out.append("renderScale=").append(clamp(p.getInt("renderScale", 100), 25, 100)).append('\n');
         out.append("uiPercent=").append(clamp(p.getInt("uiPercent", 100), 100, 150)).append('\n');
+        out.append("aspect=").append(p.getInt("aspect", 0)).append('\n');
         out.append("fsrWorld=").append(p.getBoolean("fsrWorld", false) ? 1 : 0).append('\n');
         out.append("fsrUi=").append(p.getBoolean("fsrUi", false) ? 1 : 0).append('\n');
         out.append("fpsCap=").append(Math.round(p.getFloat("fpsCap", 60f))).append('\n');
@@ -1399,7 +1411,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 continue;
             }
             settings = true;
+            if (key.matches("pad[0-9]{1,2}")) {
+                if (physical != null) physical.command(Integer.parseInt(key.substring(3)), value);
+                continue;
+            }
             switch (key) {
+            case "aspect": e.putInt("aspect", PortDisplay.aspect(value)); break;
             case "bloomWarning": bloomWarning = value != 0; break;
             case "renderScale": e.putInt("renderScale", clamp(value, 25, 100)); break;
             case "uiPercent": e.putInt("uiPercent", clamp(value, 100, 150)); break;
@@ -1450,6 +1467,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             android.util.Log.i("painkiller", "options page: " + command);
             if (command.equals("edit_layout") && controls != null) controls.editLayout();
             else if (command.equals("restart")) restart();
+            else if (command.startsWith("pad_page_")) physical.padPage(command.equals("pad_page_on"));
         }
     }
 

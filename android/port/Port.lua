@@ -57,6 +57,7 @@ end
 
 Cfg.PortRenderScale = value("renderScale", 100)
 Cfg.PortUIPercent = value("uiPercent", 100)
+Cfg.PortAspect = value("aspect", 0)
 Cfg.PortFsrWorld = flag("fsrWorld", false)
 Cfg.PortFsrUi = flag("fsrUi", false)
 Cfg.PortFpsCap = value("fpsCap", 60)
@@ -95,6 +96,7 @@ Cfg.HUDSize = PortMenu.baseHudSize * Cfg.PortHudScale / 100 * Cfg.PortUIPercent 
 
 local keys = {
 	{ "renderScale", "PortRenderScale" }, { "uiPercent", "PortUIPercent" },
+	{ "aspect", "PortAspect" },
 	{ "fsrWorld", "PortFsrWorld" }, { "fsrUi", "PortFsrUi" },
 	{ "fpsCap", "PortFpsCap" },
 	{ "touchVisible", "PortTouchVisible" }, { "touchLeft", "PortTouchLeft" },
@@ -196,7 +198,8 @@ if type(CloneTemplate) == "function" and not PortMenu.CloneTemplate then
 	PortMenu.CloneTemplate = CloneTemplate
 	CloneTemplate = function(name, a, b, c, d)
 		local o = PortMenu.CloneTemplate(name, a, b, c, d)
-		if name == "TPlayerHit.CProcess" then pcall(PortMenu.WrapHit, PortMenu, o) end
+		if name == "TPlayerHit.CProcess" then pcall(PortMenu.WrapHit, PortMenu, o)
+		elseif name == "EndLevel.CProcess" and type(o) == "table" then PortMenu:FitPanel(o.PostRender) end
 		return o
 	end
 end
@@ -378,7 +381,10 @@ function PortMenu:FitHud()
 	local base = getfenv(Hud.Render)
 	fit.env = setmetatable({ HUD = fit.HUD }, { __index = base, __newindex = base })
 	for _, name in { "DrawSingleStat", "DrawSingleStat2" } do
-		if type(Hud[name]) == "function" then Hud[name] = unfitted(Hud[name]) end
+		if type(Hud[name]) == "function" then
+			self:FitPanel(Hud[name])
+			Hud[name] = unfitted(Hud[name])
+		end
 	end
 	-- Keep every digit of a scaled counter on its panel's anchor.
 	if type(Hud.DrawDigitsText) == "function" then
@@ -401,7 +407,77 @@ function PortMenu:FitHud()
 	end
 	if Game and type(Game.PostRender) == "function" then pcall(setfenv, Game.PostRender, fit.env) end
 end
+
+--------------------------------------------------------- statistics panel
+-- The statistics of a level (its end, the held scoreboard, the chapter map)
+-- are rows spaced by the font's height around the middle of the screen, but the
+-- panel behind them is fixed on the 1024x768 grid. Its fonts have a fixed pixel
+-- size, so on a low picture the rows leave the panel. These functions get a HUD
+-- whose panel covers the rows and the line below them; the font gives way only
+-- when the rows do not fit the screen.
+fit.panel = fit.panel or {}
+local panel = fit.panel
+
+-- The font size for this picture, the rows' top and bottom and the hint's height.
+function panel.measure()
+	local w, h = R3D.ScreenSize()
+	if panel.w == w and panel.h == h then return panel.size end
+	local s = h / 768
+	HUD.SetFont("timesbd", 22)
+	local hint = HUD.GetTextHeight()
+	local size, top, bottom = 26, 0, h
+	while true do
+		HUD.SetFont("timesbd", size)
+		local th = HUD.GetTextHeight()
+		local fh = th + 8 * s
+		top, bottom = h / 2 - fh * 7, h / 2 + fh * 8 - 8 * w / 768 + th
+		if (top >= 12 * s and bottom <= h - hint - 12 * s) or size <= 12 then break end
+		size = size - 1
+	end
+	panel.w, panel.h, panel.size = w, h, size
+	panel.top, panel.bottom, panel.hint = top, bottom, hint
+	return size
+end
+
+panel.HUD = panel.HUD or setmetatable({
+	DrawBorder = function(...)
+		if arg[1] == 100 and arg[3] == 824 and arg[4] == 560 and (arg[2] == 118 or arg[2] == 128) then
+			panel.measure()
+			local s = panel.h / 768
+			local top = math.min(arg[2] * s, panel.top - 10 * s)
+			local bottom = math.max((arg[2] + 560) * s, panel.bottom + 10 * s)
+			-- Only the end of a level has the "press fire" line.
+			if arg[2] == 118 then bottom = panel.h end
+			arg[2] = math.max(top, 0) / s
+			arg[4] = math.min(bottom, panel.h) / s - arg[2]
+		end
+		return HUD.DrawBorder(unpack(arg))
+	end,
+	SetFont = function(...)
+		if arg[2] == 26 then arg[2] = panel.measure() end
+		return HUD.SetFont(unpack(arg))
+	end,
+	PrintXY = function(...)
+		if arg[8] == 26 then
+			arg[8] = panel.measure()
+		elseif arg[8] == 22 and panel.h and arg[2] >= panel.h - 30 then
+			-- "Press fire" and its shadow stand 30 and 29 pixels above the edge.
+			arg[2] = arg[2] - math.max(0, panel.hint + 8 * panel.h / 768 - 30)
+		end
+		return HUD.PrintXY(unpack(arg))
+	end,
+}, { __index = function(t, k) return HUD[k] end })
+
+function PortMenu:FitPanel(f)
+	if type(f) ~= "function" then return end
+	local base = getfenv(f)
+	if type(base) ~= "table" or rawget(base, "HUD") == panel.HUD then return end
+	pcall(setfenv, f, setmetatable({ HUD = panel.HUD }, { __index = base, __newindex = base }))
+end
 PortMenu:FitHud()
+if type(Hud) == "table" then PortMenu:FitPanel(Hud.RenderSPStats) end
+PortMenu:FitPanel(Hud_RenderLevelStats)
+if type(EndLevel) == "table" then PortMenu:FitPanel(EndLevel.PostRender) end
 
 ------------------------------------------------- multiplayer player model
 -- The player model of the multiplayer options is drawn over the whole screen
@@ -474,6 +550,33 @@ if type(PainMenu.JoinServer) == "function" and not PortMenu.JoinServer then
 		PortMenu.versionRetry = false
 		PK_VERSION = PortMenu.baseVersion
 		return PortMenu.JoinServer(self, public, spectator)
+	end
+end
+-- Internet server list. Community servers registered themselves at GameSpy and later
+-- OpenSpy; both are gone, and these servers do not report to UniSpy, so the master's
+-- answer can be empty while they run. The page also asks them directly, as Favorites
+-- does: the engine lists only those that answer. Checked 2026-12-19.
+PortMenu.communityServers = {
+	{ "212.42.38.178", 3455 },   -- PlayGround
+	{ "212.42.38.178", 3456 },   -- PG Duel
+}
+function PortMenu:AddCommunityServers()
+	if not self.internetList then return end
+	for _, server in ipairs(self.communityServers) do
+		PMENU.AddServerToList(server[1], server[2])
+	end
+end
+if type(PainMenu.AddServerList) == "function" and not PortMenu.AddServerList then
+	PortMenu.AddServerList = PainMenu.AddServerList
+	PainMenu.AddServerList = function(self, name, item)
+		PortMenu.internetList = not item.lanOnly and not item.favorites
+		PortMenu.AddServerList(self, name, item)
+		PortMenu:AddCommunityServers()
+	end
+	PortMenu.RefreshServerList = PainMenu.RefreshServerList
+	PainMenu.RefreshServerList = function(self)
+		PortMenu.RefreshServerList(self)
+		PortMenu:AddCommunityServers()
 	end
 end
 function PortMenu:Rejoin()
@@ -693,6 +796,31 @@ PortOptions = {
 			y = 255,
 			action = "",
 			align = MenuAlign.Left,
+		},
+
+		-- Width * 100 + height of the picture; 0 is the whole screen (PortAspect.java).
+		Aspect =
+		{
+			type = MenuItemTypes.TextButtonEx,
+			text = L("Format", "Формат",
+				"Format", "Format", "Formato", "Formato", "Formát", "Format"),
+			desc = L("Proportions of the picture, with black bars beside it. Takes effect after the game restarts",
+				"Соотношение сторон картинки, по краям чёрные полосы. Применяется после перезапуска игры",
+				"Seitenverhältnis des Bildes mit schwarzen Rändern. Wirksam nach einem Neustart des Spiels",
+				"Proportions de l’image, avec des bandes noires. Appliqué au redémarrage du jeu",
+				"Proporzioni dell’immagine, con bande nere. Si applica al riavvio del gioco",
+				"Proporciones de la imagen, con bandas negras. Se aplica al reiniciar el juego",
+				"Poměr stran obrazu s černými pruhy. Projeví se po restartu hry",
+				"Proporcje obrazu z czarnymi pasami. Zadziała po ponownym uruchomieniu"),
+			option = "PortAspect",
+			values = { 0, 403, 504, 302, 1610, 1609, 1809, 2109 },
+			visible = { L("Screen", "Экран",
+				"Bildschirm", "Écran", "Schermo", "Pantalla", "Obrazovka", "Ekran"),
+				"4:3", "5:4", "3:2", "16:10", "16:9", "18:9", "21:9" },
+			x = -1,
+			y = 255,
+			action = "",
+			align = MenuAlign.Right,
 		},
 
 		ResetColor =
@@ -1001,6 +1129,181 @@ PortOptions.items.Advanced = {
 		"HUD, Sichtfeld, Gyroskop, Cheats und Waffenwechsel", "HUD, champ de vision, gyroscope, triche et changement d’arme", "HUD, campo visivo, giroscopio, trucchi e cambio arma", "HUD, campo de visión, giroscopio, trucos y cambio de arma", "HUD, zorné pole, gyroskop, cheaty a přepínání zbraní", "HUD, pole widzenia, żyroskop, kody i zmiana broni"),
 	x = -1, y = 655, action = saveOptions .. "PainMenu:ActivateScreen(PortAdvancedOptions)",
 }
+
+------------------------------------------------------------ gamepad buttons
+-- Options > Controls > Gamepad: the game's own key binding widget for the pad.
+-- The port names the pad's buttons as keys of the input system (pk_pad_names in
+-- android_main.c) and gives the widget their presses while this page is open
+-- (PhysicalInput.java). Cfg keeps the names; the port gets, for every button,
+-- the number of its command: TouchInput's bit + 1, or a direction (33..36).
+local menuText = TXT and TXT.Menu or {}
+PortMenu.padButtons = { "PadA", "PadB", "PadX", "PadY", "PadLB", "PadRB", "PadLT", "PadRT",
+	"PadBack", "PadStart", "PadL3", "PadR3", "PadUp", "PadDown", "PadLeft", "PadRight" }
+PortMenu.padCommands = {
+	{ menuText.MoveForward, "MoveForward", 33, "PadUp" },
+	{ menuText.MoveBackward, "MoveBackward", 34, "PadDown" },
+	{ menuText.StrafeLeft, "StrafeLeft", 35, "PadLeft" },
+	{ menuText.StrafeRight, "StrafeRight", 36, "PadRight" },
+	{ menuText.Jump, "Jump", 3, "PadA" },
+	{ menuText.Fire, "Fire", 1, "PadRT" },
+	{ menuText.AlternativeFire, "AlternativeFire", 2, "PadLT" },
+	{ menuText.Zoom, "Zoom", 5, "PadX", "PadR3" },
+	{ menuText.UseCards, "UseCards", 4, "PadB" },
+	{ menuText.NextWeapon, "NextWeapon", 7, "PadRB", "PadY" },
+	{ menuText.PreviousWeapon, "PreviousWeapon", 6, "PadLB" },
+	{ menuText.Scoreboard, "Scoreboard", 9, "PadBack" },
+	{ L("Game menu", "Меню игры", "Spielmenü", "Menu du jeu", "Menu di gioco", "Menú del juego", "Herní nabídka", "Menu gry"),
+		"Menu", 8, "PadStart" },
+	{ menuText.QuickSave, "QuickSave", 31 },
+	{ menuText.QuickLoad, "QuickLoad", 32 },
+}
+for i = 1, 14 do
+	table.insert(PortMenu.padCommands, { menuText["Weapon" .. i], "Weapon" .. i, 9 + i })
+end
+for _, row in ipairs({
+	{ menuText.RocketJump, "RocketJump", 24 },
+	{ menuText.ForwardRocketJump, "ForwardRocketJump", 25 },
+	{ menuText.FireSwitch, "FireSwitch", 26 },
+	{ menuText.FireBestCustom1, "FireBestWeapon1", 27 },
+	{ menuText.FireBestCustom2, "FireBestWeapon2", 28 },
+	{ menuText.SelectBestCustom1, "SelectBestWeapon1", 29 },
+	{ menuText.SelectBestCustom2, "SelectBestWeapon2", 30 },
+}) do table.insert(PortMenu.padCommands, row) end
+
+function PortMenu:DefaultPad()
+	for _, c in ipairs(self.padCommands) do
+		Cfg["PadPrimary" .. c[2]] = c[4] or "None"
+		Cfg["PadAlternative" .. c[2]] = c[5] or "None"
+	end
+	Cfg.PortPad = 1
+end
+
+function PortMenu:ApplyPad()
+	local map = {}
+	for _, c in ipairs(self.padCommands) do
+		for _, kind in ipairs({ "PadPrimary", "PadAlternative" }) do
+			local name = Cfg[kind .. c[2]]
+			if name then map[name] = c[3] end
+		end
+	end
+	for i, name in ipairs(self.padButtons) do
+		self:Send("set/pad" .. (i - 1) .. "=" .. (map[name] or 0))
+	end
+	self:Send("apply")
+end
+
+function PortMenu:ResetPad()
+	self:DefaultPad()
+	self:ApplyPad()
+	Cfg:Save()
+	PainMenu:ActivateScreen(PortGamepad)
+end
+
+if Cfg.PortPad == nil then PortMenu:DefaultPad() end
+PortMenu:ApplyPad()
+
+if ControlsConfig and ControlsConfig.items and MenuItemTypes.ControlCfg then
+	local padSave = "PainMenu:ApplySettings(); PortMenu:ApplyPad(); "
+	local title = L("Gamepad", "Геймпад", "Gamepad", "Manette", "Gamepad", "Mando", "Gamepad", "Gamepad")
+	local desc = L("Buttons of the gamepad", "Кнопки геймпада", "Tasten des Gamepads", "Boutons de la manette",
+		"Pulsanti del gamepad", "Botones del mando", "Tlačítka gamepadu", "Przyciski gamepada")
+	local keys = {}
+	for i, c in ipairs(PortMenu.padCommands) do
+		keys[i] = { c[1] or c[2], "PadPrimary" .. c[2], "PadAlternative" .. c[2] }
+	end
+	PortGamepad = {
+		bgStartFrame = { 120, 243, 268 }, bgEndFrame = { 180, 267, 291 },
+		menuWidth = 880, fontBigSize = 26,
+		backAction = padSave .. "PainMenu:ActivateScreen(OptionsMenu)",
+		items = {
+			PadKeys = {
+				text = "",
+				desc = L("Choose a cell and press a gamepad button. Back cancels",
+					"Выберите ячейку и нажмите кнопку геймпада. «Назад» отменяет выбор",
+					"Feld wählen und eine Gamepad-Taste drücken. Zurück bricht ab",
+					"Choisissez une case puis appuyez sur un bouton de la manette. Retour annule",
+					"Scegli una casella e premi un pulsante del gamepad. Indietro annulla",
+					"Elige una casilla y pulsa un botón del mando. Atrás cancela",
+					"Vyberte políčko a stiskněte tlačítko gamepadu. Zpět volbu zruší",
+					"Wybierz pole i naciśnij przycisk gamepada. Wstecz anuluje"),
+				type = MenuItemTypes.ControlCfg,
+				fontBigSize = 26,
+				disabledColor = R3D and R3D.RGB and R3D.RGB(200, 200, 200) or nil,
+				align = MenuAlign.Left,
+				maxVisible = 12,
+				keys = keys,
+				action = "",
+			},
+			PadSticks = {
+				text = L("Left stick: movement. Right stick: camera", "Левый стик: движение. Правый стик: обзор",
+					"Linker Stick: Bewegung. Rechter Stick: Kamera", "Stick gauche : déplacement. Stick droit : caméra",
+					"Stick sinistro: movimento. Stick destro: visuale", "Palanca izquierda: movimiento. Derecha: cámara",
+					"Levá páčka: pohyb. Pravá páčka: kamera", "Lewy drążek: ruch. Prawy drążek: kamera"),
+				desc = "",
+				x = 80, y = 544, align = MenuAlign.Left, disabled = 1,
+				disabledColor = R3D and R3D.RGB and R3D.RGB(200, 200, 200) or nil,
+				action = "",
+			},
+			PadReset = {
+				text = L("Default buttons", "Кнопки по умолчанию", "Standardtasten", "Boutons par défaut",
+					"Pulsanti predefiniti", "Botones por defecto", "Výchozí tlačítka", "Domyślne przyciski"),
+				desc = L("Puts back the original gamepad buttons", "Возвращает исходную раскладку кнопок геймпада",
+					"Stellt die ursprüngliche Tastenbelegung wieder her", "Rétablit les boutons d’origine",
+					"Ripristina i pulsanti originali", "Restaura los botones originales",
+					"Vrátí původní rozložení tlačítek", "Przywraca pierwotny układ przycisków"),
+				x = 80, y = 590, align = MenuAlign.Left, action = "PortMenu:ResetPad()",
+			},
+		},
+	}
+	-- The stock tabs above the list, each as the screens where it is not the open one show it.
+	local function tab(from, names, prefix)
+		if not (from and from.items) then return end
+		for _, name in ipairs(names) do
+			local source = from.items[name]
+			if source then
+				local copy = {}
+				for k, v in pairs(source) do copy[k] = v end
+				if copy.action and prefix then copy.action = prefix .. copy.action end
+				PortGamepad.items[name] = copy
+			end
+		end
+	end
+	tab(MessagesConfig, { "GeneralSettings", "GeneralSettingsBorder", "AdvancedSettings", "AdvancedSettingsBorder",
+		"WeaponsSettings", "WeaponsSettingsBorder" }, "PortMenu:ApplyPadPage(); ")
+	tab(WeaponsConfig, { "MessagesSettings", "MessagesSettingsBorder" }, "PortMenu:ApplyPadPage(); ")
+	tab(ControlsConfig, { "EmptyBorder" })
+	function PortMenu:ApplyPadPage()
+		PainMenu:ApplySettings()
+		self:ApplyPad()
+	end
+
+	local function gamepadTab(screen, prefix, open)
+		if not (screen and screen.items) then return end
+		screen.items.PortGamepadBorder = { type = MenuItemTypes.Border,
+			x = 748, y = open and 60 or 68, width = 226, height = open and 60 or 52 }
+		screen.items.PortGamepad = { text = title, desc = desc,
+			x = 861, y = open and 78 or 86, align = MenuAlign.Center,
+			action = prefix .. "PainMenu:ActivateScreen(PortGamepad)",
+			sndAccept = "menu/magicboard/card-take", fontBigSize = 26 }
+	end
+	gamepadTab(ControlsConfig, "PainMenu:ApplySettings(); PainMenu:ApplyControlSettings(); ")
+	gamepadTab(WeaponsConfig, "PainMenu:ApplySettings(); ")
+	gamepadTab(MessagesConfig, "PainMenu:ApplySettings(); ")
+	gamepadTab(PortGamepad, padSave, true)
+
+	-- The port sends pad buttons to the widget only on this page.
+	if not PortMenu.ActivateScreen then
+		PortMenu.ActivateScreen = PainMenu.ActivateScreen
+		PainMenu.ActivateScreen = function(self, screen)
+			local open = screen == PortGamepad
+			if open ~= (PortMenu.padPage or false) then
+				PortMenu.padPage = open
+				PortMenu:Send(open and "pad_page_on" or "pad_page_off")
+			end
+			return PortMenu.ActivateScreen(self, screen)
+		end
+	end
+end
 
 -- Options: Controls, HUD, Sound, Video, Android, Credits.
 local order = { "ConfigureControls", "ConfigureHUD", "SoundOptions", "VideoOptions", "PortOptions", "Credits" }

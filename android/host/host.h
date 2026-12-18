@@ -117,6 +117,7 @@ typedef struct void_regs {
 #endif
     int fp_top, fpu_cmp;
     uint16_t fpu_cw, fpu_sw, fpu_tw, fpu_cs, fpu_ds, fpu_opcode;
+    unsigned fpu_top_bias;
     uint32_t fpu_ip, fpu_op;
     uint64_t fp_round_mask, fp_store_mask;   /* of fpu_cw (fp_cw_masks) */
     uint64_t mm[8];

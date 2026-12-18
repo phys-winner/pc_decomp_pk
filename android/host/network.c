@@ -12,6 +12,7 @@
  * machine's own name resolving to its LAN addresses. Calls that wait release
  * the guest machine. */
 #include "host.h"
+#include "pk_query_retry.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -483,6 +484,26 @@ static int fd_is_set(uint32_t socket, uint32_t set)
     return 0;
 }
 
+/* Unanswered server list queries (pk_query_retry.h): the engine polls the socket with
+ * select in every frame while it waits, so the repeats go out from there. */
+static pk_query queries[PK_QUERY_SLOTS];
+
+static void resend_queries(uint32_t s, int slot, int fd)
+{
+    if (slot < 0 || sockets[slot].type != 2) return;
+    pk_query q;
+    for (;;) {
+        pthread_mutex_lock(&net_lock);
+        int due = pk_query_due(queries, s, now_ms(), &q);
+        pthread_mutex_unlock(&net_lock);
+        if (!due) return;
+        struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = q.port, .sin_addr.s_addr = q.address};
+        ssize_t sent = sendto(fd, q.data, q.size, MSG_NOSIGNAL | MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
+        VLOG("[network] no answer from %s:%u, query sent again (%u): %s", inet_ntoa(to.sin_addr), ntohs(to.sin_port),
+             q.sends, sent < 0 ? strerror(errno) : "ok");
+    }
+}
+
 static uint32_t do_select(uint32_t sets_in[3], uint32_t timeout)
 {
     struct pollfd fds[192];
@@ -524,6 +545,7 @@ static uint32_t do_select(uint32_t sets_in[3], uint32_t timeout)
     while (ready < 0 && errno == EINTR);
     if (ms) void_blocking_end();
     if (ready < 0) return fail_errno();
+    if (!ready) for (int i = 0; i < nfds; ++i) resend_queries(handles[i], slots[i], fds[i].fd);
     /* A pending connect ends writable on success, as an exception on failure.
        Reading SO_ERROR clears it: the slot keeps it for the caller's getsockopt. */
     int failed[192];
@@ -947,6 +969,11 @@ static uint32_t do_send(uint32_t s, uint32_t buffer, uint32_t size, uint32_t fla
     while (sent < 0 && errno == EINTR && blocking);
     if (blocking) void_blocking_end();
     trace_packet(slot, s, "sendto", to ? &in : NULL, (const uint8_t *)GPTR(buffer), sent);
+    if (sent >= 0 && to && sockets[slot].type == 2 && !is_broadcast(in.sin_addr.s_addr)) {
+        pthread_mutex_lock(&net_lock);
+        pk_query_sent(queries, s, in.sin_addr.s_addr, in.sin_port, (const uint8_t *)GPTR(buffer), size, now_ms());
+        pthread_mutex_unlock(&net_lock);
+    }
     if (sent >= 0 && to && is_broadcast(in.sin_addr.s_addr)) echo_broadcast(slot, fd, GPTR(buffer), size, host_flags, in.sin_port);
     if (sent < 0) {
         uint32_t e = fail_errno();
@@ -990,7 +1017,12 @@ static uint32_t do_recv(uint32_t s, uint32_t buffer, uint32_t size, uint32_t fla
     }
     if (!(flags & 2u)) {
         trace_packet(slot, s, "recvfrom", &in, (const uint8_t *)GPTR(buffer), got < (ssize_t)size ? got : (ssize_t)size);
-        if (datagram && length >= sizeof in) note_peer(slot, &in);
+        if (datagram && length >= sizeof in) {
+            note_peer(slot, &in);
+            pthread_mutex_lock(&net_lock);
+            pk_query_answered(queries, s, in.sin_addr.s_addr, in.sin_port);
+            pthread_mutex_unlock(&net_lock);
+        }
     }
     if (from && length >= sizeof in) sockaddr_to_guest(&in, from, fromlen);
     if (datagram && (uint32_t)got > size) return fail(WSA_EMSGSIZE);   /* the datagram is consumed unless peeked */

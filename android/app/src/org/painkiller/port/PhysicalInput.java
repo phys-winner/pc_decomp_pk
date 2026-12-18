@@ -25,7 +25,9 @@ import android.view.View;
  * Painkiller has no gamepad support, so the gamepad gives the game's commands, as the touch
  * layer does (pk_port.c, its own source next to touch): the left stick and the D-pad move, the
  * right stick turns the camera in mouse counts, the triggers fire. On the engine's screens the
- * left stick and the D-pad move the cursor, A clicks, B and Start are Escape.
+ * left stick and the D-pad move the cursor, A clicks, B and Start are Escape. The game's
+ * Gamepad page (Port.lua) chooses each button's command; its key binding widget gets the pad's
+ * buttons as virtual keys of their own (PAD_KEY + bit index).
  */
 final class PhysicalInput implements Choreographer.FrameCallback {
     /** Context modes (pk_port.c). */
@@ -45,6 +47,10 @@ final class PhysicalInput implements Choreographer.FrameCallback {
     private static final int P_A = 1, P_B = 2, P_X = 4, P_Y = 8, P_LB = 16, P_RB = 32, P_L2 = 64, P_R2 = 128,
         P_SELECT = 256, P_START = 512, P_L3 = 1024, P_R3 = 2048, P_UP = 4096, P_DOWN = 8192, P_LEFT = 16384,
         P_RIGHT = 32768;
+    /** Virtual keys without a keyboard meaning; the host names them for the menu (pk_pad_names). */
+    private static final int PAD_KEY = 0xC3;
+    /** Commands above TouchInput's 32 bits: the directions. */
+    private static final int C_FORWARD = 33, C_BACK = 34, C_LEFT = 35, C_RIGHT = 36;
 
     interface Host {
         /** The activity's own Escape: closes the port's panels first, else the game's Escape. */
@@ -76,6 +82,16 @@ final class PhysicalInput implements Choreographer.FrameCallback {
     private int lastHeld, lastMode;
     private long padContext;
     private boolean skipPadConfirm;
+    /** Command of each button: 0 none, TouchInput's bit index + 1, or a direction. Port.lua sends
+     *  the player's choice when the game starts and when its page closes. */
+    private final int[] padCommands = {3, 4, 5, 7, 6, 7, 2, 1, 9, 8, 0, 5, C_FORWARD, C_BACK, C_LEFT, C_RIGHT};
+    private boolean padPage;
+    private int padAxes, padCaptured;
+    /** Scrolling a menu list: the held D-pad direction, seconds to its repeat, the stick's part of a row. */
+    private int scrollHeld;
+    private float scrollWait, scrollRest;
+    /** A hat direction went to the binding widget: it scrolls again only after its release. */
+    private boolean scrollBlocked;
     private final SparseIntArray padKinds = new SparseIntArray();
 
     private final InputManager.InputDeviceListener devices = new InputManager.InputDeviceListener() {
@@ -226,6 +242,8 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         }
         int vk = virtualKey(code);
         if (vk == 0) return true;
+        // A key here would take a gamepad cell and lose its own keyboard binding.
+        if (down && padPage && GameActivity.nativeMenuKeyCapture()) return true;
         if (host.panelOpen()) return false;
         if (!keys[vk] && menuKey(vk, down)) return true;
         if (down && event.getRepeatCount() > 0) return true;   // the engine repeats keys itself
@@ -287,9 +305,10 @@ final class PhysicalInput implements Choreographer.FrameCallback {
             return true;
         }
         if (action == MotionEvent.ACTION_HOVER_EXIT) return true;
-        int w = view.getWidth(), h = view.getHeight();
+        int w = controls.pictureWidth(), h = controls.pictureHeight();
         if (w > 0 && h > 0) {
-            float x = Math.max(0, Math.min(w - 1, event.getX())), y = Math.max(0, Math.min(h - 1, event.getY()));
+            float x = Math.max(0, Math.min(w - 1, event.getX() - controls.pictureLeft()));
+            float y = Math.max(0, Math.min(h - 1, event.getY() - controls.pictureTop()));
             GameActivity.nativePointer(x / w, y / h, false);
         }
         if (action == MotionEvent.ACTION_SCROLL) wheel(event.getAxisValue(MotionEvent.AXIS_VSCROLL));
@@ -333,6 +352,7 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         if ((state & MotionEvent.BUTTON_TERTIARY) != 0) now |= 4;
         if ((state & MotionEvent.BUTTON_BACK) != 0) now |= 8;
         if ((state & MotionEvent.BUTTON_FORWARD) != 0) now |= 16;
+        if (padPage) now &= 7;
         int changed = now ^ mouseButtons;
         if (changed == 0) return;
         mouseButtons = now;
@@ -421,6 +441,31 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         }
     }
 
+    /** Port.lua: the command of a button. */
+    void command(int button, int command) {
+        if (button < 0 || button >= padCommands.length || command < 0 || command > C_RIGHT) return;
+        padCommands[button] = command;
+    }
+
+    /** Port.lua: the game's Gamepad page opened or closed. */
+    void padPage(boolean open) { padPage = open; }
+
+    private static void padMenuKey(int bit, boolean down) {
+        GameActivity.nativeKey(PAD_KEY + Integer.numberOfTrailingZeros(bit), down);
+    }
+
+    /** The triggers and the hat as buttons. */
+    private int axisButtons() {
+        int b = 0;
+        if (lt > ((padAxes & P_L2) != 0 ? TRIGGER_OFF : TRIGGER_ON)) b |= P_L2;
+        if (rt > ((padAxes & P_R2) != 0 ? TRIGGER_OFF : TRIGGER_ON)) b |= P_R2;
+        if (hatX < -.5f) b |= P_LEFT;
+        if (hatX > .5f) b |= P_RIGHT;
+        if (hatY < -.5f) b |= P_UP;
+        if (hatY > .5f) b |= P_DOWN;
+        return b;
+    }
+
     private boolean padKey(KeyEvent event) {
         int bit = padBit(event.getKeyCode());
         if (bit == 0) return true;
@@ -429,6 +474,17 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         int action = event.getAction();
         if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) return true;
         padDevice = event.getDeviceId();
+        // The binding widget waits for a button; its release belongs to it too.
+        if (action == KeyEvent.ACTION_DOWN && padPage && (padButtons & bit) == 0
+            && (padCaptured & bit) == 0 && GameActivity.nativeMenuKeyCapture()) {
+            padCaptured |= bit;
+            padMenuKey(bit, true);
+            return true;
+        }
+        if ((padCaptured & bit) != 0) {
+            if (action == KeyEvent.ACTION_UP) { padCaptured &= ~bit; padMenuKey(bit, false); }
+            return true;
+        }
         int before = padButtons;
         padButtons = action == KeyEvent.ACTION_DOWN ? padButtons | bit : padButtons & ~bit;
         if (before == padButtons) return true;
@@ -437,7 +493,8 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         int m = mode(ctx);
         int edge = (padButtons & ~before) | (before & ~padButtons);
         if (m != MODE_WORLD && (edge & (P_B | P_START)) != 0) host.escape((padButtons & edge) != 0);
-        if (m == MODE_WORLD && bit == P_START && action == KeyEvent.ACTION_DOWN && host.pauseOptions()) return true;
+        if (m == MODE_WORLD && TouchInput.PAUSE == commandBit(padCommands[Integer.numberOfTrailingZeros(bit)])
+            && action == KeyEvent.ACTION_DOWN && host.pauseOptions()) return true;
         if (bit == P_A && action == KeyEvent.ACTION_UP) skipPadConfirm = false;
         if (m == MODE_POINTER && bit == P_A && !skipPadConfirm) {
             GameActivity.nativeMenuCursor(true);
@@ -506,6 +563,14 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         rt = Float.isNaN(right) ? 0 : right;
         hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
         hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        int axes = axisButtons(), pressed = axes & ~padAxes;
+        padAxes = axes;
+        if (pressed != 0 && padPage && GameActivity.nativeMenuKeyCapture()) {
+            int bit = Integer.lowestOneBit(pressed);
+            scrollBlocked = true;
+            padMenuKey(bit, true);
+            padMenuKey(bit, false);
+        }
         if (padActive()) startTicking();
         else if (padSent) startTicking();   // one more frame sends the neutral packet
         return true;
@@ -529,11 +594,34 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         return Math.copySign(n * n, v);
     }
 
+    private static int commandBit(int command) {
+        return command >= 1 && command <= 32 ? 1 << (command - 1) : 0;
+    }
+
     private void moveMenuCursor(float x, float y, float dt) {
-        int w = view.getWidth(), h = view.getHeight();
+        int w = controls.pictureWidth(), h = controls.pictureHeight();
         if ((x == 0 && y == 0) || w <= 0 || h <= 0) return;
         GameActivity.nativeMenuCursor(true);
         GameActivity.nativePointer(x * CURSOR_SPEED * dt * h / w, y * CURSOR_SPEED * dt, true);
+    }
+
+    /** A menu page with a scroll bar: D-pad up and down move its list by rows, the right stick smoothly.
+     *  Returns whether the D-pad's vertical directions are taken from the cursor. */
+    private boolean scrollMenu(int pressed, float dt) {
+        int dir = ((pressed & P_DOWN) != 0 ? 1 : 0) - ((pressed & P_UP) != 0 ? 1 : 0);
+        if (dir == 0) scrollBlocked = false;
+        if (!GameActivity.nativeListScroll(0)) { scrollHeld = 0; scrollRest = 0; return false; }
+        if (scrollBlocked || GameActivity.nativeMenuKeyCapture()) { scrollHeld = 0; scrollRest = 0; return true; }
+        int rows = 0;
+        if (dir != scrollHeld) { rows = dir; scrollWait = .4f; }
+        else if (dir != 0 && (scrollWait -= dt) <= 0) { rows = dir; scrollWait += .08f; }
+        scrollHeld = dir;
+        float speed = stick(ry);
+        scrollRest = speed == 0 ? 0 : scrollRest + speed * 20 * dt;
+        int whole = (int) scrollRest;
+        scrollRest -= whole;
+        if (rows + whole != 0) GameActivity.nativeListScroll(rows + whole);
+        return true;
     }
 
     @Override public void doFrame(long frameNs) {
@@ -550,23 +638,20 @@ final class PhysicalInput implements Choreographer.FrameCallback {
             moveMenuCursor(x * .6f, y * .6f, dt);
         }
         float moveX = lx, moveY = -ly;
-        if (hatX < -.5f || (padButtons & P_LEFT) != 0) moveX = -1;
-        if (hatX > .5f || (padButtons & P_RIGHT) != 0) moveX = 1;
-        if (hatY < -.5f || (padButtons & P_UP) != 0) moveY = 1;
-        if (hatY > .5f || (padButtons & P_DOWN) != 0) moveY = -1;
+        padAxes = axisButtons();
+        int pressed = padButtons | padAxes;
         if (m == MODE_WORLD) {
             int held = 0;
-            boolean fire = rt > (((lastHeld & TouchInput.FIRE) != 0) ? TRIGGER_OFF : TRIGGER_ON) || (padButtons & P_R2) != 0;
-            boolean alt = lt > (((lastHeld & TouchInput.ALT) != 0) ? TRIGGER_OFF : TRIGGER_ON) || (padButtons & P_L2) != 0;
-            if (fire) held |= TouchInput.FIRE;
-            if (alt) held |= TouchInput.ALT;
-            if ((padButtons & P_A) != 0 && !skipPadConfirm) held |= TouchInput.JUMP;
-            if ((padButtons & P_B) != 0) held |= TouchInput.CARDS;
-            if ((padButtons & (P_X | P_R3)) != 0) held |= TouchInput.ZOOM;
-            if ((padButtons & (P_RB | P_Y)) != 0) held |= TouchInput.NEXT;
-            if ((padButtons & P_LB) != 0) held |= TouchInput.PREVIOUS;
-            if ((padButtons & P_START) != 0) held |= TouchInput.PAUSE;
-            if ((padButtons & P_SELECT) != 0) held |= TouchInput.SCORES;
+            if (skipPadConfirm) pressed &= ~P_A;
+            for (int i = 0; i < padCommands.length; ++i) {
+                if ((pressed & (1 << i)) == 0) continue;
+                int command = padCommands[i];
+                if (command == C_FORWARD) moveY = 1;
+                else if (command == C_BACK) moveY = -1;
+                else if (command == C_LEFT) moveX = -1;
+                else if (command == C_RIGHT) moveX = 1;
+                else held |= commandBit(command);
+            }
             float counts = COUNTS_PER_DEGREE * dt;
             float dx = stick(rx) * LOOK_YAW_DPS * counts, dy = stick(ry) * LOOK_PITCH_DPS * counts;
             if (!GameActivity.nativePad(clampUnit(moveX), clampUnit(moveY), dx, dy, held, ctx)) held = 0;
@@ -581,6 +666,11 @@ final class PhysicalInput implements Choreographer.FrameCallback {
                 lastHeld = 0;
             }
             if (m == MODE_POINTER) {
+                if (scrollMenu(pressed, dt)) pressed &= ~(P_UP | P_DOWN);
+                if ((pressed & P_LEFT) != 0) moveX = -1;
+                if ((pressed & P_RIGHT) != 0) moveX = 1;
+                if ((pressed & P_UP) != 0) moveY = 1;
+                if ((pressed & P_DOWN) != 0) moveY = -1;
                 float cx = stick(moveX), cy = -stick(moveY);
                 if (Math.abs(moveX) == 1 && lx == 0) cx = moveX * .6f;   // D-pad: a steady slower cursor
                 if (Math.abs(moveY) == 1 && ly == 0) cy = -moveY * .6f;
@@ -595,7 +685,7 @@ final class PhysicalInput implements Choreographer.FrameCallback {
         }
         lastMode = m;
         if (active || padSent || lastHeld != 0 || (m == MODE_POINTER && menuArrows != 0)) startTicking();
-        else lastFrameNs = 0;
+        else { lastFrameNs = 0; scrollHeld = 0; }
     }
 
     private static float clampUnit(float v) { return Math.max(-1, Math.min(1, v)); }
@@ -616,7 +706,11 @@ final class PhysicalInput implements Choreographer.FrameCallback {
     }
 
     private void padRelease() {
-        padButtons = 0;
+        for (int held = padCaptured; held != 0; held &= held - 1) padMenuKey(Integer.lowestOneBit(held), false);
+        padButtons = padAxes = padCaptured = 0;
+        scrollHeld = 0;
+        scrollRest = 0;
+        scrollBlocked = false;
         lx = ly = rx = ry = lt = rt = hatX = hatY = 0;
         lastHeld = 0;
         padSent = false;
