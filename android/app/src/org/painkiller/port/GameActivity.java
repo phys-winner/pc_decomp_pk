@@ -166,6 +166,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /* Randomguy7's Fix Compilation: checked once per start (FixPack); the layer the game reads. */
     private boolean fixesChecked;
     private boolean scriptsPreparing;
+    private AlertDialog executableDialog;
+    private File preparedExecutableImages;
     private int scriptsGeneration;
     private boolean surfaceReady;
     private boolean modLoader;
@@ -334,6 +336,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (ended) return;
         if (!started) {
             ++scriptsGeneration;
+            if (executableDialog != null) { executableDialog.dismiss(); executableDialog = null; }
+            preparedExecutableImages = null;
             scriptsPreparing = false;
             fixesChecked = false;
             modLoader = false;
@@ -434,9 +438,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** A start the game refuses before its native code runs: shown here and on the launcher's card. */
     private void refuse(String reason) {
+        resetPreparation();
         android.util.Log.w("painkiller", "start refused: " + reason);
         showStatus(reason);
         if (launch != null) launch.failed(reason);
+    }
+
+    /** A refusal may be retried by onResume/surfaceChanged; no prepared decision survives it. */
+    private void resetPreparation() {
+        fixesChecked = false;
+        scriptsPreparing = false;
+        modLoader = false;
+        fixesLayer = null;
+        fixesChoice = "";
+        fixesFound = false;
+        preparedExecutableImages = null;
     }
 
     /** The game thread returned instead of ending the process: 0 goes back to the launcher; else the
@@ -617,6 +633,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onDestroy() {
         ended = true;
         ++scriptsGeneration;
+        if (executableDialog != null) { executableDialog.dismiss(); executableDialog = null; }
         if (controls != null) controls.removeCallbacks(boot);
         if (current.get() == this) current = new WeakReference<>(null);
         if (physical != null) physical.destroy();
@@ -927,11 +944,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void startGame() {
-        if (scriptsPreparing || started || ended || isFinishing() || isDestroyed() || current.get() != this
+        if (scriptsPreparing || executableDialog != null || started || ended || isFinishing() || isDestroyed() || current.get() != this
             || !surfaceReady || width < 8 || height < 8 || width < height) return;
         /* The launcher asks for access to all files and checks the game files before Play; a start
            from elsewhere (a tool, a stale task) is still refused here, in the launcher's words. */
         File game = gameFolder();
+        final String selectedMod = selectedModId();
+        final File mod = org.painkiller.port.launcher.Mods.folder(this, selectedMod);
+        if (selectedMod != null && (!org.painkiller.port.launcher.Mods.validId(selectedMod)
+            || mod == null || !mod.isDirectory() || Files.isSymbolicLink(mod.toPath()) || !new File(mod, "mod.json").isFile())) {
+            refuse(org.painkiller.port.launcher.Mods.missingMessage(this));
+            return;
+        }
         if (!storageGranted()) {
             refuse(String.format(say("Painkiller needs access to all files to read %s. Allow it in the launcher.",
                 "Painkiller нужен доступ ко всем файлам, чтобы читать %s. Разрешите его в лаунчере.",
@@ -966,6 +990,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             fixesChecked = true;
             final boolean fixes = launcherFlag("fixes", true), gameplay = launcherFlag("fixes_gameplay", false);
             final int generation = ++scriptsGeneration;
+            final long executableRequest = ExecutableImages.begin();
             final Launch preparingLaunch = launch;
             final Intent preparingIntent = getIntent();
             final String preparingUserdata = userdataDir();
@@ -977,6 +1002,28 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             android.util.Log.i("painkiller", "fix compilation: " + FixPack.choice(fixes, gameplay) + " carried=" + fixesFound);
             scriptsPreparing = true;
             new Thread(() -> {
+                String configFailure = null;
+                if (mod != null) try { ModConfig.prepare(game, mod, new File(preparingUserdata)); }
+                catch (IOException | RuntimeException e) { configFailure = e.toString(); }
+                final ExecutableCheck.Result executables = ExecutableWarning.inspect(this, game, mod,
+                    preparingMount, preparingFd, preparingSidecar);
+                File executableImages = null;
+                String executableFailure = null;
+                List<String> layoutFiles = null;
+                try {
+                    executableImages = ExecutableImages.prepare(game, new File(getCacheDir(), "unchecked-images"),
+                        preparingMount, preparingFd, preparingSidecar, executables, executableRequest);
+                } catch (ExecutableImages.LayoutException e) {
+                    layoutFiles = e.files;
+                    executableFailure = e.toString();
+                    android.util.Log.w("painkiller", "[port] exe layout refused: " + e.files);
+                } catch (IOException | RuntimeException e) {
+                    executableFailure = e.toString();
+                    android.util.Log.w("painkiller", "could not prepare non-reference PE images: " + e);
+                }
+                final File preparedImages = executableImages;
+                final String imagesProblem = executableFailure;
+                final List<String> incompatibleFiles = layoutFiles;
                 File layer = null;
                 GameScripts scripts = null;
                 boolean conflict = false;
@@ -988,8 +1035,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                         if (preparingFd == null || !preparingFd.matches("[0-9]+") || preparingSidecar == null)
                             throw new IOException("missing mount descriptor or sidecar");
                         scripts = GameScripts.inspectMounted(new File(preparingMount),
-                            new File("/proc/self/fd/" + preparingFd), new File(preparingSidecar),
+                            new File("/proc/self/fd/" + preparingFd), new File(preparingSidecar), mod,
                             getAssets().open("port/stock-scripts.txt"));
+                    } else if (mod != null) {
+                        scripts = GameScripts.inspectEffective(game, mod, getAssets().open("port/stock-scripts.txt"));
                     } else {
                         scripts = GameScripts.inspectCached(game, getAssets().open("port/stock-scripts.txt"),
                             new File(getFilesDir(), "game-scripts.cache"), build);
@@ -1005,6 +1054,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                         + ", " + scripts.changed.size() + " changed" + (conflict ? ", fix compilation skipped" : ""));
                 } catch (IOException | RuntimeException e) {
                     scripts = null;
+                    // Unknown mod content must never receive the stock port loader or Fix Compilation.
+                    if (mod != null) conflict = true;
                     android.util.Log.w("painkiller", "game scripts: stock fallback: " + e);
                 }
                 if (!conflict && carried && (fixes || gameplay)) {
@@ -1013,6 +1064,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                         android.util.Log.w("painkiller", "fix compilation: " + e);
                     }
                 }
+                final String configProblem = configFailure;
                 final File ready = layer;
                 final GameScripts checked = scripts;
                 final boolean skipped = conflict;
@@ -1022,15 +1074,32 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     scriptsPreparing = false;
                     if (launch != preparingLaunch || getIntent() != preparingIntent || !game.equals(gameFolder())
                         || !Objects.equals(preparingUserdata, userdataDir())
+                        || !Objects.equals(selectedMod, selectedModId())
                         || fixes != launcherFlag("fixes", true) || gameplay != launcherFlag("fixes_gameplay", false)
                         || !Objects.equals(preparingMount, android.system.Os.getenv("PORT_MOUNT_GAME"))
                         || !Objects.equals(preparingFd, android.system.Os.getenv("PORT_MOUNT_FD_GAME"))
                         || !Objects.equals(preparingSidecar, android.system.Os.getenv("PORT_PART_GAME"))) {
-                        fixesChecked = false;
+                        resetPreparation();
                         startGame();
                         return;
                     }
-                    modLoader = checked != null && checked.modLoader;
+                    if (configProblem != null) {
+                        refuse("Could not prepare the mod config in the save folder: " + configProblem);
+                        return;
+                    }
+                    if (imagesProblem != null) {
+                        resetPreparation();
+                        List<String> names = incompatibleFiles != null ? incompatibleFiles : new java.util.ArrayList<>();
+                        if (incompatibleFiles == null) for (ExecutableCheck.Finding finding : executables.unsupported)
+                            if (finding.mod == null) names.add(finding.name);
+                        executableDialog = ExecutableWarning.refusal(this, names, incompatibleFiles != null, uiLanguage, () -> {
+                            executableDialog = null;
+                            if (generation == scriptsGeneration) { ended = true; toLauncher(); }
+                        });
+                        return;
+                    }
+                    modLoader = checked != null ? checked.modLoader : mod != null;
+                    preparedExecutableImages = preparedImages;
                     fixesLayer = ready;
                     fixesChoice = ready != null ? FixPack.choice(fixes, gameplay) : "";
                     android.util.Log.i("painkiller", "fix compilation layer " + ready);
@@ -1046,19 +1115,25 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                             "Wykryto zmienione skrypty: używane są pliki moda, Fix Compilation jest wyłączone"),
                             Toast.LENGTH_LONG).show();
                     }
-                    startGame();
+                    if (executables.showDialog()) {
+                        executableDialog = ExecutableWarning.show(this, executables, uiLanguage, () -> {
+                            executableDialog = null;
+                            if (generation == scriptsGeneration) startGame();
+                        });
+                    } else startGame();
                 });
             }, "GameScripts").start();
             return;
         }
         try {
             android.system.Os.setenv("PK_MODS", fixesLayer != null ? fixesLayer.getAbsolutePath() : "", true);
+            android.system.Os.setenv("PK_MOD", mod != null ? mod.getAbsolutePath() : "", true);
         } catch (android.system.ErrnoException e) {
             android.util.Log.w("painkiller", "PK_MODS: " + e);
         }
         boolean upgradeResetColor = false;
         try {
-            UpgradeMigration.Outcome upgrade = modLoader ? null : GameLanguage.prepareForStart(this, game, userdata);
+            UpgradeMigration.Outcome upgrade = modLoader || mod != null ? null : GameLanguage.prepareForStart(this, game, userdata);
             if (upgrade != null && upgrade.adopted != null) {
                 Locale deviceLocale = android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0);
                 launchLanguage = GameLanguage.resolve(upgrade.adopted, deviceLocale == null ? "" : deviceLocale.getLanguage());
@@ -1095,6 +1170,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             getAssets(), false, render, logical[0], logical[1],
             prefs.getBoolean("fsrWorld", false), prefs.getBoolean("fsrUi", false));
         if (rc != 0) {
+            if (mod != null && !mod.isDirectory()) {
+                refuse(org.painkiller.port.launcher.Mods.missingMessage(this));
+                return;
+            }
             refuse(String.format(Locale.ROOT, say("Could not start the game: error %d.", "Не удалось запустить игру: ошибка %d.",
                 "Spiel konnte nicht gestartet werden: Fehler %d.", "Impossible de lancer le jeu : erreur %d.", "Impossibile avviare il gioco: errore %d.",
                 "No se ha podido iniciar el juego: error %d.", "Hru se nepodařilo spustit: chyba %d.", "Nie udało się uruchomić gry: błąd %d."), rc));
@@ -1156,22 +1235,25 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return true;
     }
 
-    /** Tools may still pass a folder of prepared PE images (extra "images"); the port otherwise makes them
-     *  from the game's Bin at load time (android/host/pe_images.c). */
+    /** PE inputs are checked base files, or this start's validated copies of those same base files. */
     private String imagesDir() {
         String extra = getIntent() == null ? null : getIntent().getStringExtra("images");
-        if (extra == null || extra.isEmpty()) return "";
-        File folder = new File(extra);
-        if (folder.isAbsolute() && new File(folder, "Painkiller.exe").isFile()) return folder.getAbsolutePath();
-        android.util.Log.w("painkiller", "ignoring images " + extra + ": no Painkiller.exe there");
-        return "";
+        if (extra != null && !extra.isEmpty()) android.util.Log.w("painkiller", "[port] ignored images extra: PE inputs come from the selected base game");
+        return preparedExecutableImages == null ? "" : preparedExecutableImages.getAbsolutePath();
     }
 
     /** Default stays userdata. A QA extra is a single path segment and does not move the default. */
     private String userdataDir() {
+        String mod = selectedModId();
+        if (org.painkiller.port.launcher.Mods.validId(mod))
+            return org.painkiller.port.launcher.Mods.userdata(this, mod).getAbsolutePath();
         String extra = getIntent() == null ? null : getIntent().getStringExtra("userdata");
         if (extra != null && extra.matches("[A-Za-z0-9_-]{1,32}")) return "/sdcard/Painkiller/" + extra;
         return "/sdcard/Painkiller/userdata";
+    }
+
+    private String selectedModId() {
+        return getIntent() == null ? null : getIntent().getStringExtra("painkiller_mod");
     }
 
     private boolean storageGranted() {

@@ -847,6 +847,163 @@ static char *vertex_variants(const char *src, unsigned *input_mask)
     return final;
 }
 
+/* PKR_RENDERFIX1: precise register destinations also protect skinning/address
+ * arithmetic shared with varyings. Function returns protect decode/NRM helpers;
+ * precision propagation alone does not cross a GLSL function call. */
+static int vertex_precise_line(const char *line, size_t n, char *w, void *ctx)
+{
+    (void)ctx;
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') ++p;
+    /* PKR_RENDERFIX1: MOVA's float rounding feeds integer palette addresses. */
+    char mask[8];
+    int prefix = 0;
+    if (sscanf(p, "vs_a0.%7[xyzw] = %n", mask, &prefix) == 1 && prefix) {
+        const char *expr = p + prefix, *open = strchr(expr, '('), *semi = memchr(expr, ';', n - (size_t)(expr - line));
+        if (open && semi && open < semi && semi[-1] == ')' &&
+            (!strncmp(expr, "int(", 4) || !strncmp(expr, "ivec", 4))) {
+            size_t comps = strlen(mask);
+            char type[8];
+            if (comps == 1) strcpy(type, "float"); else snprintf(type, sizeof type, "vec%zu", comps);
+            return sprintf(w, "%.*s{ PKR_PRECISE %s pkr_address = %.*s; vs_a0.%s = %.*s(pkr_address); }\n",
+                (int)(p - line), line, type, (int)(semi - 1 - (open + 1)), open + 1, mask, (int)(open - expr), expr);
+        }
+    }
+    /* PKR_RENDERFIX1: output aliases can share temporary components with position. */
+    const char *output = strstr(p, ") out highp ");
+    if (output && output < line + n && !strncmp(p, "layout(", 7))
+        return sprintf(w, "%.*s PKR_PRECISE%.*s", (int)(output + 1 - line), line,
+                       (int)(n - (size_t)(output + 1 - line)), output + 1);
+    if (!strncmp(p, "float ", 6) || !strncmp(p, "vec2 ", 5) ||
+        !strncmp(p, "vec3 ", 5) || !strncmp(p, "vec4 ", 5) ||
+        !strncmp(p, "mat3 ", 5) || !strncmp(p, "mat4 ", 5))
+        return sprintf(w, "%.*sPKR_PRECISE %.*s", (int)(p - line), line, (int)(n - (size_t)(p - line)), p);
+    return -1;
+}
+
+static char *vertex_position_contract(const char *src)
+{
+    static const char header[] =
+        "// PKR_RENDERFIX1: keep position arithmetic identical across multipass shaders.\n"
+        "#if __VERSION__ >= 400 || (defined(GL_ES) && __VERSION__ >= 320)\n"
+        "#define PKR_PRECISE precise\n"
+        "#elif defined(GL_EXT_gpu_shader5)\n"
+        "#extension GL_EXT_gpu_shader5 : enable\n"
+        "#define PKR_PRECISE precise\n"
+        "#elif defined(GL_OES_gpu_shader5)\n"
+        "#extension GL_OES_gpu_shader5 : enable\n"
+        "#define PKR_PRECISE precise\n"
+        "#else\n"
+        "#define PKR_PRECISE\n"
+        "#endif\n"
+        "invariant gl_Position;\n"
+        "#if __VERSION__ >= 320 || defined(GL_EXT_gpu_shader5) || defined(GL_OES_gpu_shader5)\n"
+        "PKR_PRECISE gl_Position;\n"
+        "#endif\n"
+        "PKR_PRECISE float pkr_dot(vec2 a, vec2 b);\n"
+        "PKR_PRECISE float pkr_dot(vec3 a, vec3 b);\n"
+        "PKR_PRECISE float pkr_dot(vec4 a, vec4 b);\n"
+        "PKR_PRECISE float pkr_mix(float a, float b, float t);\n"
+        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, vec2 t);\n"
+        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, float t);\n"
+        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, vec3 t);\n"
+        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, float t);\n"
+        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, vec4 t);\n"
+        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, float t);\n";
+    static const char helpers[] =
+        "PKR_PRECISE float pkr_dot(vec2 a, vec2 b)\n"
+        "{\n"
+        "    PKR_PRECISE float x = a.x * b.x;\n"
+        "    PKR_PRECISE float y = a.y * b.y;\n"
+        "    PKR_PRECISE float s = x + y;\n"
+        "    return s;\n"
+        "}\n"
+        "PKR_PRECISE float pkr_dot(vec3 a, vec3 b)\n"
+        "{\n"
+        "    PKR_PRECISE float x = a.x * b.x;\n"
+        "    PKR_PRECISE float y = a.y * b.y;\n"
+        "    PKR_PRECISE float z = a.z * b.z;\n"
+        "    PKR_PRECISE float s = x + y;\n"
+        "    s = s + z;\n"
+        "    return s;\n"
+        "}\n"
+        "PKR_PRECISE float pkr_dot(vec4 a, vec4 b)\n"
+        "{\n"
+        "    PKR_PRECISE float x = a.x * b.x;\n"
+        "    PKR_PRECISE float y = a.y * b.y;\n"
+        "    PKR_PRECISE float z = a.z * b.z;\n"
+        "    PKR_PRECISE float w = a.w * b.w;\n"
+        "    PKR_PRECISE float s = x + y;\n"
+        "    s = s + z;\n"
+        "    s = s + w;\n"
+        "    return s;\n"
+        "}\n";
+    /* PKR_RENDERFIX1: LRP skinning also needs explicit non-fused operations. */
+    char *mixes = replace_all(src, "mix(", "pkr_mix(");
+    char *dots = replace_all(mixes, "dot(", "pkr_dot(");
+    free(mixes);
+    char *regs = map_lines(dots, vertex_precise_line, NULL);
+    free(dots);
+    /* Extensions precede precision declarations, helpers follow default precision. */
+    static const char lerp_helpers[] =
+        "PKR_PRECISE float pkr_mix(float a, float b, float t)\n"
+        "{\n"
+        "    PKR_PRECISE float u = 1.0 - t;\n"
+        "    PKR_PRECISE float x = a * u;\n"
+        "    PKR_PRECISE float y = b * t;\n"
+        "    return x + y;\n"
+        "}\n"
+        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, vec2 t)\n"
+        "{\n"
+        "    PKR_PRECISE vec2 u = 1.0 - t;\n"
+        "    PKR_PRECISE vec2 x = a * u;\n"
+        "    PKR_PRECISE vec2 y = b * t;\n"
+        "    return x + y;\n"
+        "}\n"
+        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, float t)\n"
+        "{\n"
+        "    PKR_PRECISE float u = 1.0 - t;\n"
+        "    PKR_PRECISE vec2 x = a * u;\n"
+        "    PKR_PRECISE vec2 y = b * t;\n"
+        "    return x + y;\n"
+        "}\n"
+        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, vec3 t)\n"
+        "{\n"
+        "    PKR_PRECISE vec3 u = 1.0 - t;\n"
+        "    PKR_PRECISE vec3 x = a * u;\n"
+        "    PKR_PRECISE vec3 y = b * t;\n"
+        "    return x + y;\n"
+        "}\n"
+        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, float t)\n"
+        "{\n"
+        "    PKR_PRECISE float u = 1.0 - t;\n"
+        "    PKR_PRECISE vec3 x = a * u;\n"
+        "    PKR_PRECISE vec3 y = b * t;\n"
+        "    return x + y;\n"
+        "}\n"
+        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, vec4 t)\n"
+        "{\n"
+        "    PKR_PRECISE vec4 u = 1.0 - t;\n"
+        "    PKR_PRECISE vec4 x = a * u;\n"
+        "    PKR_PRECISE vec4 y = b * t;\n"
+        "    return x + y;\n"
+        "}\n"
+        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, float t)\n"
+        "{\n"
+        "    PKR_PRECISE float u = 1.0 - t;\n"
+        "    PKR_PRECISE vec4 x = a * u;\n"
+        "    PKR_PRECISE vec4 y = b * t;\n"
+        "    return x + y;\n"
+        "}\n";
+    char *lerps = insert_before(regs, "void main()", lerp_helpers);
+    char *body = insert_before(lerps, "void main()", helpers);
+    free(lerps);
+    free(regs);
+    char *out = insert_before(body, "#define texture2D ", header);
+    free(body);
+    return out;
+}
+
 /* The pixel epilogue: fixed-function fog after the shader, then the alpha
  * test on the clamped 8-bit alpha, at every exit of main. */
 static char *pixel_variants(const char *src)
@@ -1017,6 +1174,12 @@ static int translate(int pixel, const uint8_t *code, uint32_t size, uint32_t tar
     if (!strncmp(final, "#version", 8)) {
         const char *eol = strchr(final, '\n');
         memmove(final, eol ? eol + 1 : final + strlen(final), strlen(eol ? eol + 1 : "") + 1);
+    }
+    /* PKR_RENDERFIX1: applies to both the Vulkan and GLES text. */
+    if (!pixel) {
+        char *position = vertex_position_contract(final);
+        free(final);
+        final = position;
     }
     /* constant packing: dst, register, count per set */
     static const MOJOSHADER_uniformType types[3] = { MOJOSHADER_UNIFORM_FLOAT, MOJOSHADER_UNIFORM_INT, MOJOSHADER_UNIFORM_BOOL };

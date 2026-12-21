@@ -2159,29 +2159,57 @@ extern volatile long g_mach_waiters;
 #define RECOMP_BACKEDGE_OUT() (g_backedges = l_backedges)
 #define RECOMP_BACKEDGE_IN() (l_backedges = g_backedges)
 #define RECOMP_BACKEDGE_COUNTER l_backedges
+/* Guest memory cannot alias the host x87 window. Keep unchanged slots there;
+ * only touched logical slots need publishing before a reader/call/yield. */
+#define RECOMP_ST(i) (*({ l_dirty |= 1u << (i); &l_st##i; }))
+#define RECOMP_SI(i) (*({ l_dirty |= 1u << (i); &l_si##i; }))
+/* Local tags are ST-relative: constant two-bit rotations replace a variable
+ * physical-slot shift on every push/pop. Rotate only at publication boundaries. */
+static inline uint16_t fp_tags_to_logical(uint16_t tags, unsigned top) {
+    unsigned shift = 2 * top;
+    return ((unsigned)tags >> shift) | ((unsigned)tags << (16 - shift));
+}
+static inline uint16_t fp_tags_to_physical(uint16_t tags, unsigned top) {
+    unsigned shift = 2 * top;
+    return ((unsigned)tags << shift) | ((unsigned)tags >> (16 - shift));
+}
 #define RECOMP_X87_FLUSH() do { \
     g_fp_sp = l_gsp; \
     g_fp_top = l_top; \
-    g_st_win[l_gsp + 0] = l_st0; g_st_win[l_gsp + 1] = l_st1; g_st_win[l_gsp + 2] = l_st2; g_st_win[l_gsp + 3] = l_st3; \
-    g_st_win[l_gsp + 4] = l_st4; g_st_win[l_gsp + 5] = l_st5; g_st_win[l_gsp + 6] = l_st6; g_st_win[l_gsp + 7] = l_st7; \
-    g_st_i64_win[l_gsp + 0] = l_si0; g_st_i64_win[l_gsp + 1] = l_si1; g_st_i64_win[l_gsp + 2] = l_si2; g_st_i64_win[l_gsp + 3] = l_si3; \
-    g_st_i64_win[l_gsp + 4] = l_si4; g_st_i64_win[l_gsp + 5] = l_si5; g_st_i64_win[l_gsp + 6] = l_si6; g_st_i64_win[l_gsp + 7] = l_si7; \
+    g_fpu_tw = fp_tags_to_physical(l_tw, l_ptop); g_fpu_top_bias = (l_ptop + (unsigned)l_top) & 7; \
+    g_fpu_sw = l_sw; void_fpu_cmp = l_fcmp; \
+    if (l_dirty & 1u) { g_st_win[l_gsp + 0] = l_st0; g_st_i64_win[l_gsp + 0] = l_si0; } \
+    if (l_dirty & 2u) { g_st_win[l_gsp + 1] = l_st1; g_st_i64_win[l_gsp + 1] = l_si1; } \
+    if (l_dirty & 4u) { g_st_win[l_gsp + 2] = l_st2; g_st_i64_win[l_gsp + 2] = l_si2; } \
+    if (l_dirty & 8u) { g_st_win[l_gsp + 3] = l_st3; g_st_i64_win[l_gsp + 3] = l_si3; } \
+    if (l_dirty & 16u) { g_st_win[l_gsp + 4] = l_st4; g_st_i64_win[l_gsp + 4] = l_si4; } \
+    if (l_dirty & 32u) { g_st_win[l_gsp + 5] = l_st5; g_st_i64_win[l_gsp + 5] = l_si5; } \
+    if (l_dirty & 64u) { g_st_win[l_gsp + 6] = l_st6; g_st_i64_win[l_gsp + 6] = l_si6; } \
+    if (l_dirty & 128u) { g_st_win[l_gsp + 7] = l_st7; g_st_i64_win[l_gsp + 7] = l_si7; } \
+    l_dirty = 0; \
 } while (0)
 /* The window is recentred when a body loads it (entry, after a call or a yield) with
  * RECOMP_X87_MARGIN slots to spare on both sides, never in a push or pop: a body's own
  * pushes stay within the x87's eight registers between two loads, and a push or pop
  * without a cold path that needs all sixteen scalars in memory lets the compiler keep the
- * stack in registers (a 4x4 matrix product compiled to 11k instructions with the check). */
+ * stack in registers (a 4x4 matrix product compiled to 11k instructions with the check).
+ * Tags and physical TOP follow the same publication boundaries as the payloads.
+ * TOP moves on every push/pop, including overflow/underflow; depth changes only
+ * when a tag changes occupancy. Export derives bias = TOP + depth (mod 8). */
 #define RECOMP_X87_MARGIN 72
 #define RECOMP_X87_LOAD() do { \
     if (__builtin_expect(g_fp_sp < RECOMP_X87_MARGIN || g_fp_sp > RECOMP_X87_SLOTS - RECOMP_X87_MARGIN, 0)) \
         fp_window_recentre(); \
     l_gsp = g_fp_sp; \
     l_top = g_fp_top; \
+    l_ptop = (g_fpu_top_bias - (unsigned)g_fp_top) & 7; \
+    l_tw = fp_tags_to_logical(g_fpu_tw, l_ptop); \
+    l_sw = g_fpu_sw; l_fcmp = void_fpu_cmp; \
     l_st0 = g_st_win[l_gsp + 0]; l_st1 = g_st_win[l_gsp + 1]; l_st2 = g_st_win[l_gsp + 2]; l_st3 = g_st_win[l_gsp + 3]; \
     l_st4 = g_st_win[l_gsp + 4]; l_st5 = g_st_win[l_gsp + 5]; l_st6 = g_st_win[l_gsp + 6]; l_st7 = g_st_win[l_gsp + 7]; \
     l_si0 = g_st_i64_win[l_gsp + 0]; l_si1 = g_st_i64_win[l_gsp + 1]; l_si2 = g_st_i64_win[l_gsp + 2]; l_si3 = g_st_i64_win[l_gsp + 3]; \
     l_si4 = g_st_i64_win[l_gsp + 4]; l_si5 = g_st_i64_win[l_gsp + 5]; l_si6 = g_st_i64_win[l_gsp + 6]; l_si7 = g_st_i64_win[l_gsp + 7]; \
+    l_dirty = 0; \
 } while (0)
 #define RECOMP_X87_RECENTRE() do { RECOMP_X87_FLUSH(); fp_window_recentre(); RECOMP_X87_LOAD(); } while (0)
 #define RECOMP_REGS_LOCALS \
@@ -2190,6 +2218,9 @@ extern volatile long g_mach_waiters;
     double l_st0 = 0, l_st1 = 0, l_st2 = 0, l_st3 = 0, l_st4 = 0, l_st5 = 0, l_st6 = 0, l_st7 = 0; \
     int64_t l_si0 = 0, l_si1 = 0, l_si2 = 0, l_si3 = 0, l_si4 = 0, l_si5 = 0, l_si6 = 0, l_si7 = 0; \
     int l_gsp = 0, l_top = 0; \
+    uint16_t l_tw = 0; unsigned l_ptop = 0; \
+    uint16_t l_sw = 0; int l_fcmp = 0; \
+    unsigned l_dirty = 0; \
     int l_x87_init = ({ RECOMP_X87_LOAD(); 0; });
 #define RECOMP_REGS_OUT() do { \
     g_eax = l_eax; g_ecx = l_ecx; g_edx = l_edx; g_ebx = l_ebx; \
@@ -2212,30 +2243,34 @@ extern volatile long g_mach_waiters;
     l_st3 = l_st2; l_st2 = l_st1; l_st1 = l_st0; l_st0 = _fp_pushed; \
     l_si7 = l_si6; l_si6 = l_si5; l_si5 = l_si4; l_si4 = l_si3; \
     l_si3 = l_si2; l_si2 = l_si1; l_si1 = l_si0; l_si0 = 0; \
+    l_dirty = ((l_dirty << 1) | 1u) & 255u; \
     --l_gsp; \
-    ++l_top; \
     lift32_clear_c1(); \
-    unsigned _p=(g_fpu_top_bias-(unsigned)l_top)&7; \
-    if(((g_fpu_tw>>(2*_p))&3)!=3) { --l_top; g_fpu_top_bias=(g_fpu_top_bias-1)&7; } \
-    g_fpu_tw &= ~(3u<<(2*_p)); \
+    l_ptop = (l_ptop - 1) & 7; \
+    l_tw = (uint16_t)((l_tw << 2) | (l_tw >> 14)); \
+    l_top += (l_tw & 3) == 3; \
+    l_tw &= ~3u; \
 } while (0)
 #define fp_pop() ({ \
     double _v = l_st0; int64_t _s = l_si0; \
-    unsigned _p=(g_fpu_top_bias-(unsigned)l_top)&7; \
-    unsigned _empty=((g_fpu_tw>>(2*_p))&3)==3; \
-    g_fpu_tw |= 3u<<(2*_p); \
+    unsigned _empty = (l_tw & 3) == 3; \
+    l_tw |= 3u; \
+    l_tw = (uint16_t)((l_tw >> 2) | (l_tw << 14)); \
     l_st0 = l_st1; l_st1 = l_st2; l_st2 = l_st3; l_st3 = l_st4; \
     l_st4 = l_st5; l_st5 = l_st6; l_st6 = l_st7; l_st7 = _v; \
     l_si0 = l_si1; l_si1 = l_si2; l_si2 = l_si3; l_si3 = l_si4; \
     l_si4 = l_si5; l_si5 = l_si6; l_si6 = l_si7; l_si7 = _s; \
+    l_dirty = (l_dirty >> 1) | 128u; \
     ++l_gsp; \
-    --l_top; \
-    if(_empty) { ++l_top; g_fpu_top_bias=(g_fpu_top_bias+1)&7; } \
+    l_top -= !_empty; \
+    l_ptop = (l_ptop + 1) & 7; \
     _v; \
 })
 #define fp_xch(i) do { \
     double _t; int64_t _ti; \
-    switch ((int)(i)) { \
+    int _fp_exchange = (int)(i); \
+    l_dirty |= 1u | (1u << ((unsigned)_fp_exchange & 7)); \
+    switch (_fp_exchange) { \
     case 1: _t = l_st0; l_st0 = l_st1; l_st1 = _t; _ti = l_si0; l_si0 = l_si1; l_si1 = _ti; break; \
     case 2: _t = l_st0; l_st0 = l_st2; l_st2 = _t; _ti = l_si0; l_si0 = l_si2; l_si2 = _ti; break; \
     case 3: _t = l_st0; l_st0 = l_st3; l_st3 = _t; _ti = l_si0; l_si0 = l_si3; l_si3 = _ti; break; \
@@ -2248,8 +2283,8 @@ extern volatile long g_mach_waiters;
     lift32_clear_c1(); \
 } while (0)
 #define fp_push_i64(v) do { int64_t _pv = (int64_t)(v); fp_push((double)_pv); l_si0 = _pv; } while (0)
-#define void_fpu_save32(address) ({ RECOMP_X87_FLUSH(); (void_fpu_save32)(address); })
-#define void_fpu_restore32(address) ({ int _ok = (void_fpu_restore32)(address); RECOMP_X87_LOAD(); _ok; })
+#define void_fpu_save32(address) ({ RECOMP_X87_FLUSH(); int _ok = (void_fpu_save32)(address); RECOMP_X87_LOAD(); _ok; })
+#define void_fpu_restore32(address) ({ RECOMP_X87_FLUSH(); int _ok = (void_fpu_restore32)(address); RECOMP_X87_LOAD(); _ok; })
 #define void_fpu_stenv32(address) ({ RECOMP_X87_FLUSH(); int _ok = (void_fpu_stenv32)(address); RECOMP_X87_LOAD(); _ok; })
 #define void_fpu_ldenv32(address) ({ RECOMP_X87_FLUSH(); int _ok = (void_fpu_ldenv32)(address); RECOMP_X87_LOAD(); _ok; })
 #define void_fpu_remainder(address, nearest) do { RECOMP_X87_FLUSH(); (void_fpu_remainder)((address), (nearest)); RECOMP_X87_LOAD(); } while (0)
@@ -2347,9 +2382,28 @@ void pk_probe_ctor_done(uint32_t body, uint32_t cinfo, uint32_t ret);
 #include "instruction_math.h"
 #if defined(RECOMP_GENERATED_CODE) && defined(RECOMP_LOCAL_REGS) && defined(RECOMP_X87_SCALAR) && defined(RECOMP_X87_WINDOW)
 #undef fp_occupy
-#define fp_occupy(i) lift32_occupy(&g_fpu_tw, &l_top, &g_fpu_top_bias, (i))
-#define lift32_status() ((uint16_t)(((lift32_status)() & ~0x3800u) | (((g_fpu_top_bias - (unsigned)l_top) & 7u) << 11)))
-#define lift32_fist_status(v,s,b,c,h) ({ RECOMP_X87_FLUSH(); (lift32_fist_status)((v),(s),(b),(c),(h)); })
+#define fp_occupy(i) do { \
+    unsigned _p = (unsigned)(i) & 7; \
+    l_top += ((l_tw >> (2*_p)) & 3) == 3; \
+    l_tw &= ~(3u << (2*_p)); lift32_clear_c1(); \
+} while (0)
+#define lift32_clear_c1() do { l_sw &= ~0x200u; if(l_fcmp >= 0x10000) l_fcmp &= ~0x200; } while (0)
+#define lift32_fnclex() do { l_sw &= ~0x80ffu; } while (0)
+#define lift32_status() lift32_status_fields(l_sw,l_fcmp,g_fpu_cw,l_ptop)
+#define lift32_fist_status(v,s,b,c,h) ({ \
+    uint64_t _fp_q = lift32_fist_status_at((v),(s),(b),(c),(h),l_tw,0,lift32_status()); \
+    l_sw = g_fpu_sw; l_fcmp = void_fpu_cmp; _fp_q; \
+})
+/* These uncommon helpers operate on status, not the register payloads. */
+#define lift32_fscale(x,y) ({ \
+    g_fpu_sw = l_sw; void_fpu_cmp = l_fcmp; \
+    double _fp_scaled = (lift32_fscale)((x),(y)); \
+    l_sw = g_fpu_sw; l_fcmp = void_fpu_cmp; _fp_scaled; \
+})
+#define lift32_shadow_sign(s,a) do { \
+    lift32_clear_c1(); int64_t *_fp_sign = (s); \
+    *_fp_sign = lift32_shadow_sign_value(*_fp_sign,(a)); \
+} while (0)
 #define lift32_env(m,s,l,r,p) do { RECOMP_X87_FLUSH(); (lift32_env)((m),(s),(l),(r),(p)); fp_cw_masks(g_fpu_cw); RECOMP_X87_LOAD(); } while (0)
 #define lift32_fninit() do { RECOMP_X87_FLUSH(); (lift32_fninit)(); fp_cw_masks(g_fpu_cw); RECOMP_X87_LOAD(); } while (0)
 #endif

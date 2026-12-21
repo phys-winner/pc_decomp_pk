@@ -9,6 +9,18 @@ import org.painkiller.port.launcher.PortHooks;
 
 /** The launcher's game-language choice and the migration from Options → Android. */
 public final class GameLanguage implements PortHooks {
+    @Override public void addLauncherActions(android.app.Activity activity, android.widget.LinearLayout parent) {
+        org.painkiller.port.launcher.Mods.addAction(activity, parent);
+    }
+    @Override public boolean optionResult(android.app.Activity activity, int request, int result, android.content.Intent data) {
+        return org.painkiller.port.launcher.Mods.result(activity, request, result, data);
+    }
+    @Override public void prepare(Context context, String distribution, android.content.Intent intent) {
+        org.painkiller.port.launcher.Mods.prepare(context, intent);
+    }
+    @Override public String[] startOffer(Context context) { return org.painkiller.port.launcher.Mods.startOffer(context); }
+    @Override public boolean startOfferAnswer(Context context, boolean accept) { return org.painkiller.port.launcher.Mods.startAnswer(context, accept); }
+    @Override public String logFile(Context context, String distribution) { return org.painkiller.port.launcher.Mods.logFile(context); }
     static final String OPTION = "game_language";
     private static final String LEGACY_KEY = "gameLanguage";
 

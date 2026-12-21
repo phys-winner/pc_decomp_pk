@@ -113,12 +113,15 @@ static inline double lift32_fscale(double x, double y) {
 extern uint16_t g_fpu_sw, g_fpu_tw;
 extern unsigned g_fpu_top_bias;
 static inline unsigned lift32_top(void) { return (g_fpu_top_bias-(unsigned)g_fp_top)&7; }
-static inline uint16_t lift32_status(void) {
-    unsigned c = void_fpu_cmp >= 0x10000 ? void_fpu_cmp & 0x4700 :
-        void_fpu_cmp == 2 ? 0x4500 : void_fpu_cmp < 0 ? 0x100 : void_fpu_cmp == 0 ? 0x4000 : 0;
-    uint16_t sw=(g_fpu_sw & ~0xff80u) | c | (lift32_top()<<11);
-    if ((sw & 63) & ~g_fpu_cw) sw |= 0x8080;
+static inline uint16_t lift32_status_fields(uint16_t sw, int comparison, uint16_t cw, unsigned top) {
+    unsigned c = comparison >= 0x10000 ? comparison & 0x4700 :
+        comparison == 2 ? 0x4500 : comparison < 0 ? 0x100 : comparison == 0 ? 0x4000 : 0;
+    sw=(sw & ~0xff80u) | c | (top<<11);
+    if ((sw & 63) & ~cw) sw |= 0x8080;
     return sw;
+}
+static inline uint16_t lift32_status(void) {
+    return lift32_status_fields(g_fpu_sw,void_fpu_cmp,g_fpu_cw,lift32_top());
 }
 static inline void lift32_fnclex(void) { g_fpu_sw &= ~0x80ffu; }
 static inline void lift32_clear_c1(void) {
@@ -132,22 +135,31 @@ static inline void lift32_occupy(uint16_t *tags,int *depth,unsigned *bias,unsign
     lift32_clear_c1();
 }
 #define fp_occupy(i) lift32_occupy(&g_fpu_tw,&_fp_top,&g_fpu_top_bias,(i))
+static inline int64_t lift32_shadow_sign_value(int64_t s, unsigned absolute) {
+    return s!=INT64_MIN && (!absolute || s<0) ? -s : s;
+}
 static inline void lift32_shadow_sign(int64_t *slot, unsigned absolute) {
     lift32_clear_c1();
-    int64_t s=*slot;
-    if (s!=INT64_MIN && (!absolute || s<0)) *slot=-s;
+    *slot=lift32_shadow_sign_value(*slot,absolute);
 }
-static inline uint64_t lift32_fist_status(double v, int64_t shadow, unsigned bits,
-                                        uint16_t cw, unsigned chop) {
+/* FIST observes metadata and ST(0), never the other seven register payloads.
+ * Explicit metadata also lets scalar frames keep their register file private. */
+static inline uint64_t lift32_fist_status_at(double v, int64_t shadow, unsigned bits,
+                                           uint16_t cw, unsigned chop,
+                                           unsigned tags, unsigned top, uint16_t sw) {
     unsigned status=0;
     uint64_t q;
-    if (((g_fpu_tw>>(2*lift32_top()))&3)==3) {
+    if (((tags>>(2*top))&3)==3) {
         status=0x41; q=UINT64_C(1)<<(bits-1);
     } else if (bits==64 && shadow && v==(double)shadow) q=(uint64_t)shadow;
     else q=lift32_fist_detail(v,bits,cw,chop,&status);
-    uint16_t sw=(lift32_status() & ~0x200u) | status;
+    sw=(sw & ~0x200u) | status;
     g_fpu_sw=sw; void_fpu_cmp=0x10000|(sw&0x4700);
     return q;
+}
+static inline uint64_t lift32_fist_status(double v, int64_t shadow, unsigned bits,
+                                        uint16_t cw, unsigned chop) {
+    return lift32_fist_status_at(v,shadow,bits,cw,chop,g_fpu_tw,lift32_top(),lift32_status());
 }
 static inline void lift32_fninit(void) {
     /* FINIT changes metadata, never the physical register file. */

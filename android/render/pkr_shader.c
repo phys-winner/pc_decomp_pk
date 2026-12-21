@@ -240,9 +240,9 @@ uint64_t pkr_decode_modes(const pkr_decl *decl, const pkr_shader *vs, int vulkan
  * as #define lines, the body. malloc'ed. */
 char *pkr_gles_program_text(const char *body, const char *defines)
 {
-    size_t n = strlen(body) + strlen(defines) + 32;
+    size_t n = strlen(body) + strlen(defines) + 64; /* PKR_RENDERFIX1: cache revision prefix */
     char *out = (char *)malloc(n);
-    snprintf(out, n, "#version 310 es\n%s%s", defines, body);
+    snprintf(out, n, "#version 310 es\n// PKR_RENDERFIX1 cache v2\n%s%s", defines, body);
     return out;
 }
 

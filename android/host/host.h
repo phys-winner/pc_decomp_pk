@@ -286,6 +286,7 @@ void void_object_signal(void_object *object);
 /* ---------------------------------------------------------------- files */
 /* Windows path (UTF-8) -> host path; malloc'ed, NULL if outside the jail. */
 char *void_path_to_host(const char *windows_path);
+char *void_path_to_base_host(const char *windows_path);
 const char *void_root_dir(void);
 const char *void_data_dir(void);
 int void_files_init(const char *game_root, const char *data_root);
@@ -301,6 +302,7 @@ void void_files_ro_delta(uint64_t *hits, uint64_t *neg, uint64_t *miss);
 /* Installation shadowing for reads and app-owned generated files for writes. */
 void void_files_set_overlay(const char *dir);
 void void_files_set_mods(const char *dir);
+void void_files_set_mod(const char *dir);
 void void_files_set_cache(const char *dir);
 const char *void_cache_dir(void);     /* NULL without one */
 void void_files_stats(uint64_t *listing_hits, uint64_t *listing_loads);

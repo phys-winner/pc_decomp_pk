@@ -172,7 +172,8 @@ def test_stock_interfaces_and_instruction_families(stock):
             if t["writes_fog"]:
                 assert "io_11_0" in body and "io_11_1" not in body, p.uses
             if p.version == "vs_1_1" and "vs_a0" in body:
-                assert "int(floor(" in body, p.uses
+                # PKR_RENDERFIX1: float rounding is precise before integer conversion.
+                assert "pkr_address = floor(" in body and "int(pkr_address)" in body, p.uses
             if p.version == "vs_1_1" and t["synthetic_ctab"]:
                 assert t["fmap"] == [[0, 0, 256]] and t["f_total"] == 256, p.uses
         else:
@@ -494,7 +495,8 @@ def test_shader_instruction_edges(tmp_path):
     translations = translate_batch(tmp_path, batch)
     vs_text, volume, bump, conditional, normalization, compare = translations
     body = vs_text["glsl"]
-    assert "vs_a0.x = int(floor(vs_v0.x));" in body
+    # PKR_RENDERFIX1: retain VS1 floor rounding through the precise float temporary.
+    assert "PKR_PRECISE float pkr_address = floor(vs_v0.x); vs_a0.x = int(pkr_address);" in body
     assert "if (index == 4) return vs_c4;" in body
     assert "index >= 0 && index < 256 ? vs_uniforms_vec4[index] : vec4(0.0)" in body
     assert "vs_oT0 = pkr_vs_constant(" in body
@@ -689,7 +691,8 @@ def execute_vertex_glsl(program, text, meta, seed):
     for dst, reg, count in meta["fmap"]:
         scratch[dst:dst + count] = [vs_constant(reg + i, seed) for i in range(count)]
     env = {
-        "dot": dot, "clamp": clamp, "LIT": lit, "FLT_MAX": FLOAT_MAX,
+        # PKR_RENDERFIX1: execute the ordered helpers with the same D3D reference semantics.
+        "dot": dot, "pkr_dot": dot, "clamp": clamp, "LIT": lit, "FLT_MAX": FLOAT_MAX,
         "vec2": lambda *a: vec(2, *a), "vec3": lambda *a: vec(3, *a),
         "vec4": lambda *a: vec(4, *a), "int": lambda x: int(x[0]),
         "ivec2": lambda *a: vec(2, *a).op(0, lambda a, _: int(a)),
@@ -698,6 +701,7 @@ def execute_vertex_glsl(program, text, meta, seed):
         "cos": componentwise(math.cos), "sin": componentwise(math.sin),
         "floor": componentwise(math.floor), "sign": componentwise(lambda x: (x > 0) - (x < 0)),
         "mix": lambda a, b, x: a + (b - a) * x,
+        "pkr_mix": lambda a, b, x: a * (1 - x) + b * x,
         "float": lambda x: float(x),
         "fract": componentwise(lambda x: x - math.floor(x)), "abs": componentwise(abs),
         "inversesqrt": componentwise(lambda x: 1.0 / math.sqrt(x)),
@@ -726,6 +730,9 @@ def execute_vertex_glsl(program, text, meta, seed):
         env[alias] = evaluate(expr)
 
     main = text.split("void main()", 1)[1]
+    # PKR_RENDERFIX1: inline only the scoped MOVA temporary for this interpreter.
+    main = re.sub(r"\{ PKR_PRECISE (?:float|vec[234]) pkr_address = (.*?); (vs_a0\.[xyzw]+) = (int|ivec[234])\(pkr_address\); \}",
+                  r"\2 = \3(\1);", main)
     main = re.sub(r"for \(int rep\d+ = 0; rep\d+ < (vs_i\d+\.x); rep\d+\+\+\) \{(.*?)^\s*\}",
                   lambda m: m[2] * evaluate(m[1])[0], main, flags=re.M | re.S)
     scalars = {"vs_oFog", "vs_oPts"} | set(re.findall(r"^#define (vs_o\d+) io_11_0\.x$", text, re.M))

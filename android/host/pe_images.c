@@ -5,7 +5,7 @@
  * GOG Black Edition 1.64 files only D3Dev.dll moves, the others already sit at their own bases. Every
  * image must then have the prepared copy's size and CRC-32, so another game version or a damaged copy
  * stops the start here, with the file named, instead of running the lifted code over the wrong bytes.
- * A folder of prepared images (a tool's start) still bypasses this (pe.c). */
+ * Only layout-validated Engine.dll/Painkiller.exe can come from a partial prepared folder (pe.c). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stdint.h>
@@ -16,7 +16,7 @@
 #include <zlib.h>
 
 void void_log(const char *fmt, ...);
-char *void_path_to_host(const char *windows_path);   /* files.c */
+char *void_path_to_base_host(const char *windows_path);   /* files.c: ignores mod and Fix Compilation layers */
 uint8_t *void_android_asset_read(const char *path, size_t *size);
 int void_android_asset_open(const char *path, int64_t *offset, int64_t *size);
 
@@ -36,6 +36,7 @@ static const struct { const char *file, *path; uint32_t size, crc; } images[] = 
 static char problem[96];
 
 const char *void_pe_problem(void) { return problem; }
+void void_pe_problem_set(const char *kind,const char *file) { snprintf(problem,sizeof problem,"%s\tBin/%s",kind,file); }
 
 static uint16_t rd16(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return v; }
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
@@ -129,7 +130,7 @@ uint8_t *void_pe_image(const char *file, uint32_t base, int optional, size_t *si
     char windows[128];
     snprintf(windows, sizeof windows, "C:\\Games\\Painkiller Black\\%s", images[i].path);
     for (char *p = windows; *p; ++p) if (*p == '/') *p = '\\';
-    char *host = void_path_to_host(windows);
+    char *host = void_path_to_base_host(windows);
     size_t n = 0;
     errno = ENOENT;
     uint8_t *data = read_all(host, &n);
@@ -137,6 +138,7 @@ uint8_t *void_pe_image(const char *file, uint32_t base, int optional, size_t *si
         int error = errno;
         void_log("[void] cannot read image %s from %s: %s", file, host ? host : images[i].path, strerror(error));
         if (!(optional && error == ENOENT)) snprintf(problem, sizeof problem, "missing\t%s", images[i].path);
+        void_log("[port] PE identity check: %s %s",file,optional && error==ENOENT ? "absent (optional)" : "unreadable/refused");
         free(host);
         errno = error;
         return NULL;
@@ -144,6 +146,7 @@ uint8_t *void_pe_image(const char *file, uint32_t base, int optional, size_t *si
     int moved = n == images[i].size && rebase(data, n, base);
     uint32_t crc = (uint32_t)crc32(0, data, (uInt)n);
     if (!moved || crc != images[i].crc) {
+        void_log("[port] PE identity check: %s mismatch/refused",file);
         void_log("[void] %s (%s) is not the file the port was built from: %zu bytes, CRC-32 %08X "
                  "(expected %u bytes, %08X: Painkiller Black Edition 1.64, GOG)",
                  images[i].path, host, n, crc, images[i].size, images[i].crc);
@@ -154,6 +157,7 @@ uint8_t *void_pe_image(const char *file, uint32_t base, int optional, size_t *si
         return NULL;
     }
     void_log("[void] image %s from %s at %08X, CRC-32 %08X", file, host, base, crc);
+    void_log("[port] PE identity check: %s reference, size=%zu CRC-32=%08X",file,n,crc);
     free(host);
     *size = n;
     return data;

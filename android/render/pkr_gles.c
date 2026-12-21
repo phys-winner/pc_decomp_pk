@@ -49,15 +49,16 @@ typedef struct gl_tex {
  * GPU may still read moves to one it no longer reads. glBufferSubData into a buffer
  * in flight made Mali drivers copy the whole buffer per call (thousands per frame
  * in text-heavy menus: 1.2 fps on a Mali-G715). */
-enum { GL_BUF_VERSIONS = 8 };
+enum { GL_BUF_VERSIONS = 8, GL_BUF_AA_VERSIONS = 64, GL_BUF_AA_EXTRA_BYTES = 64u << 20 };
 typedef struct gl_buf_version { GLuint name; uint8_t *map; uint64_t used; } gl_buf_version;
 typedef struct gl_buf {
     GLuint name;                  /* the current version's buffer */
     GLenum target;
     uint32_t size;
-    int persistent, cur, count;
+    int persistent, cur, count, invalid;
     uint32_t pass_id, pass_uses;  /* draws' uses of a persistent buffer since the last flush (see dyn_use) */
-    gl_buf_version v[GL_BUF_VERSIONS];
+    gl_buf_version v[GL_BUF_AA_VERSIONS];
+    struct gl_buf *next;
 } gl_buf;
 
 typedef struct gl_stage {
@@ -95,7 +96,7 @@ typedef struct gl_hit_history {
 enum { GL_GAMMA_LUT_UNIT = 27 };
 enum { GL_HIT_IMAGE_UNIT = 28, GL_HIT_PREVIOUS_UNIT = 29 };
 
-enum { RING_CHUNKS = 16, RING_CHUNK = 1u << 20, RING_MAX = 256 };
+enum { RING_CHUNKS = 16, RING_CHUNK = 1u << 20, RING_SPLIT = 256, RING_MAX = 768 };
 
 typedef struct gl_state {
     EGLDisplay display;
@@ -158,12 +159,19 @@ typedef struct gl_state {
     GLintptr ring_base[RING_MAX];
     uint8_t *ring_map[RING_MAX];
     GLsync ring_fence[RING_MAX];
+    uint64_t ring_frame[RING_MAX]; /* last frame that retired each chunk */
+    uint8_t ring_deferred[RING_MAX];
+    int ring_frame_retirement;
     /* frame fences: serial `frame` is being recorded; `completed` is the newest finished */
     PFNGLBUFFERSTORAGEEXTPROC buffer_storage;
     uint64_t frame, completed;
+    int sync_failed, sync_failure_logged, ring_limit_logged, uniform_failure_logged;
     GLsync frame_fence[8];
     uint64_t frame_fence_serial[8];
     uint32_t buf_renames, buf_waits, rt_renames, rt_waits;
+    gl_buf *buffers;
+    uint64_t buf_extra_bytes;
+    int buf_limit_logged;
     /* the raster state last applied (valid while raster_valid) */
     uint32_t raster_cache[40];
     uint8_t last_block[4][4096];
@@ -386,8 +394,8 @@ static int gl_init(pkr_device *d)
     G.buffer_storage = buffer_storage;
     G.frame = 1;
     int split = !(Q.exp & 4);
-    G.ring_chunks = split ? RING_MAX : RING_CHUNKS;
-    G.ring_chunk_size = split ? (RING_CHUNKS * RING_CHUNK) / RING_MAX : RING_CHUNK;
+    G.ring_chunks = split ? RING_SPLIT : RING_CHUNKS;
+    G.ring_chunk_size = split ? (RING_CHUNKS * RING_CHUNK) / RING_SPLIT : RING_CHUNK;
     G.ring_size = split ? G.ring_chunk_size : RING_CHUNKS * RING_CHUNK;   /* the size of one buffer object */
     for (uint32_t c = 0; c < (split ? G.ring_chunks : 1u); ++c) {
         GLuint name = 0;
@@ -654,53 +662,92 @@ static void gl_tex_destroy(pkr_device *d, pkr_texture *pt)
 
 /* ------------------------------------------------------------- frame fences */
 /* The newest frame serial the GPU has finished (polled, never waits). */
+static int sync_complete(GLenum result)
+{
+    return result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED;
+}
+
+static int sync_wait(GLsync fence)
+{
+    if (!fence) { G.sync_failed = 1; return 0; }
+    GLenum result;
+    void_blocking_begin();
+    do result = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ull);
+    while (result == GL_TIMEOUT_EXPIRED);
+    void_blocking_end();
+    if (!sync_complete(result)) { G.sync_failed = 1; return 0; }
+    return 1;
+}
+
+/* Only called before a scene or after its resolve. A failed fence/wait cannot
+ * authorize storage reuse; finish the queue at this boundary instead. */
+static void frames_recover(void)
+{
+    if (!G.sync_failed) return;
+    if (!G.sync_failure_logged++) LOGGL("sync failure: completing queued work at frame boundary");
+    glFinish();
+    for (int i = 0; i < 8; ++i) {
+        if (G.frame_fence[i]) glDeleteSync(G.frame_fence[i]);
+        G.frame_fence[i] = 0;
+    }
+    for (uint32_t c = 0; c < G.ring_chunks; ++c) {
+        if (G.ring_fence[c]) glDeleteSync(G.ring_fence[c]);
+        G.ring_fence[c] = 0;
+    }
+    G.completed = G.frame - 1;
+    G.sync_failed = 0;
+    memset(G.last_block_size, 0, sizeof G.last_block_size);
+}
+
 static void frames_poll(void)
 {
+    if (G.sync_failed) return;
     for (int i = 0; i < 8; ++i) {
         if (!G.frame_fence[i]) continue;
         GLenum r = glClientWaitSync(G.frame_fence[i], 0, 0);
-        if (r == GL_ALREADY_SIGNALED || r == GL_CONDITION_SATISFIED) {
+        if (sync_complete(r)) {
             if (G.frame_fence_serial[i] > G.completed) G.completed = G.frame_fence_serial[i];
             glDeleteSync(G.frame_fence[i]);
             G.frame_fence[i] = 0;
-        }
+        } else if (r == GL_WAIT_FAILED) { G.sync_failed = 1; return; }
     }
 }
 
 /* Waits until frame `serial` has finished on the GPU. */
-static void frames_wait(uint64_t serial)
+static int frames_wait(uint64_t serial)
 {
     frames_poll();
-    if (serial <= G.completed) return;
-    if (serial >= G.frame) {
+    if (G.sync_failed) return 0;
+    if (serial <= G.completed) return 1;
+    if (serial > G.frame) { G.sync_failed = 1; return 0; }
+    if (serial == G.frame) {
         /* The frame being recorded: wait for everything submitted so far, then go on
          * under a new serial, so later reads in this frame count as not finished. */
         GLsync s = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-        void_blocking_begin();
-        while (glClientWaitSync(s, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ull) == GL_TIMEOUT_EXPIRED) {}
-        void_blocking_end();
+        if (!sync_wait(s)) { if (s) glDeleteSync(s); return 0; }
         glDeleteSync(s);
         for (int i = 0; i < 8; ++i) if (G.frame_fence[i]) { glDeleteSync(G.frame_fence[i]); G.frame_fence[i] = 0; }
         G.completed = G.frame++;
         ++G.buf_waits;
-        return;
+        return 1;
     }
     for (int i = 0; i < 8; ++i) {
         if (!G.frame_fence[i] || G.frame_fence_serial[i] < serial) continue;
-        void_blocking_begin();
-        while (glClientWaitSync(G.frame_fence[i], GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ull) == GL_TIMEOUT_EXPIRED) {}
-        void_blocking_end();
+        if (!sync_wait(G.frame_fence[i])) return 0;
         ++G.buf_waits;
-        break;
+        if (G.frame_fence_serial[i] > G.completed) G.completed = G.frame_fence_serial[i];
+        frames_poll();
+        return !G.sync_failed;
     }
-    frames_poll();
-    if (G.completed < serial) G.completed = serial;   /* fences signal in order */
+    G.sync_failed = 1; /* No fence covers this serial: completion is unknown. */
+    return 0;
 }
 
 /* Closes the frame being recorded (at present). */
 static void frames_close(void)
 {
     frames_poll();
+    frames_recover();
     int slot = -1;
     uint64_t oldest = UINT64_MAX;
     for (int i = 0; i < 8; ++i) {
@@ -708,20 +755,22 @@ static void frames_close(void)
         if (G.frame_fence_serial[i] < oldest) { oldest = G.frame_fence_serial[i]; slot = i; }
     }
     if (G.frame_fence[slot]) {   /* eight frames in flight: wait for the oldest */
-        void_blocking_begin();
-        while (glClientWaitSync(G.frame_fence[slot], GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ull) == GL_TIMEOUT_EXPIRED) {}
-        void_blocking_end();
-        if (G.frame_fence_serial[slot] > G.completed) G.completed = G.frame_fence_serial[slot];
-        glDeleteSync(G.frame_fence[slot]);
+        if (!sync_wait(G.frame_fence[slot])) frames_recover();
+        else {
+            if (G.frame_fence_serial[slot] > G.completed) G.completed = G.frame_fence_serial[slot];
+            glDeleteSync(G.frame_fence[slot]);
+        }
     }
     G.frame_fence[slot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!G.frame_fence[slot]) G.sync_failed = 1;
     G.frame_fence_serial[slot] = G.frame;
     ++G.frame;
+    frames_recover();
 }
 
 /* QA (debug.pk.census): the render passes of one frame in 300 - target, draws, clears - as a tiler
  * sees them: every switch of the framebuffer stores the tiles of the previous one. */
-extern int pkr_pass_trace;
+extern int pkr_pass_trace, pkr_trace_frame;
 static struct {
     GLuint fbo;
     uint32_t w, h, is_bb, draws, clears, count, frame, inframe_waits, inframe_max, waits0, renames0, rt0;
@@ -732,7 +781,9 @@ static struct {
 /* ------------------------------------------------------------- buffers */
 static int buf_version_new(gl_buf *g)
 {
-    if (g->count == GL_BUF_VERSIONS) return -1;
+    int limit = G.ring_frame_retirement ? GL_BUF_AA_VERSIONS : GL_BUF_VERSIONS;
+    if (g->count >= limit) return -1;
+    if (g->count >= GL_BUF_VERSIONS && G.buf_extra_bytes + g->size > GL_BUF_AA_EXTRA_BYTES) return -1;
     gl_buf_version *v = &g->v[g->count];
     const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT | GL_MAP_COHERENT_BIT_EXT;
     glGenBuffers(1, &v->name);
@@ -745,13 +796,36 @@ static int buf_version_new(gl_buf *g)
         return -1;
     }
     v->used = 0;
+    if (g->count >= GL_BUF_VERSIONS) G.buf_extra_bytes += g->size;
     return g->count++;
+}
+
+/* Extra AA versions are temporary spills. Reclaim only completed, non-current
+ * versions at the next frame boundary; NOOVERWRITE may still need the current one. */
+static void buf_retire_extra(void)
+{
+    for (gl_buf *g = G.buffers; g; g = g->next) {
+        for (int i = GL_BUF_VERSIONS; i < g->count;) {
+            if (i == g->cur || g->v[i].used > G.completed) { ++i; continue; }
+            GLuint name = g->v[i].name;
+            glBindBuffer(GL_COPY_WRITE_BUFFER, name);
+            glUnmapBuffer(GL_COPY_WRITE_BUFFER);
+            glDeleteBuffers(1, &name);
+            for (int k = 0; k < 8; ++k) if (G.vb[k].buf == name) G.vb[k].set = 0;
+            if (G.cur_ebo == name) G.cur_ebo = (GLuint)-1;
+            --g->count;
+            g->v[i] = g->v[g->count];
+            if (g->cur == g->count) g->cur = i;
+            G.buf_extra_bytes -= g->size;
+        }
+    }
 }
 
 static void *gl_buf_create(pkr_device *d, pkr_buffer *b, const void *data)
 {
     (void)d;
     gl_buf *g = (gl_buf *)calloc(1, sizeof *g);
+    g->next = G.buffers; G.buffers = g;
     g->target = b->type == PKR_BUF_INDEX ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER;
     g->size = b->size;
     if (b->dynamic && G.buffer_storage && buf_version_new(g) == 0) {
@@ -795,21 +869,29 @@ static void gl_buf_update(pkr_device *d, pkr_buffer *b, uint32_t offset, uint32_
     gl_buf *g = (gl_buf *)b->backend;
     if (!g || offset >= g->size) return;
     if (offset + size > g->size) size = g->size - offset;
+    if (g->persistent && (G.sync_failed || (g->invalid && !discard && (offset || size != g->size)))) { g->invalid = 1; return; }
+    if (g->invalid && !offset && size == g->size) discard = 1; /* A full recovery upload must rename in-flight storage. */
     if (g->persistent) {
         gl_buf_version *c = &g->v[g->cur];
         if (discard && c->used) {
             if (c->used > G.completed) frames_poll();
+            if (G.sync_failed) { g->invalid = 1; return; }
             if (c->used > G.completed) {
                 int pick = -1;
                 for (int i = 0; i < g->count; ++i)
                     if (i != g->cur && g->v[i].used <= G.completed) { pick = i; break; }
                 if (pick < 0) pick = buf_version_new(g);
                 if (pick < 0) {
+                    if (G.ring_frame_retirement) {
+                        if (!G.buf_limit_logged++) LOGGL("AA dynamic-buffer spill limit/allocation failure; skipping affected draws until a fresh upload");
+                        g->invalid = 1;
+                        return;
+                    }
                     uint64_t oldest = UINT64_MAX;
                     for (int i = 0; i < g->count; ++i)
                         if (i != g->cur && g->v[i].used < oldest) { oldest = g->v[i].used; pick = i; }
                     if (oldest >= G.frame) { ++PT.inframe_waits; if (g->size > PT.inframe_max) PT.inframe_max = g->size; }
-                    frames_wait(oldest);
+                    if (!frames_wait(oldest)) { g->invalid = 1; return; }
                 }
                 g->cur = pick;
                 g->name = g->v[pick].name;
@@ -819,6 +901,7 @@ static void gl_buf_update(pkr_device *d, pkr_buffer *b, uint32_t offset, uint32_
         }
         /* A no-overwrite write goes in place: Direct3D promises the GPU does not read that range. */
         memcpy(c->map + offset, data, size);
+        g->invalid = 0;
         return;
     }
     glBindBuffer(GL_COPY_WRITE_BUFFER, g->name);
@@ -827,9 +910,10 @@ static void gl_buf_update(pkr_device *d, pkr_buffer *b, uint32_t offset, uint32_
         /* No GL_MAP_INVALIDATE_RANGE_BIT: with it Qualcomm's driver garbles bytes outside the range that queued draws still read (The Sims 2, Adreno 650/735, 2026-11-22; wiki note 23). */
         void *dst = glMapBufferRange(GL_COPY_WRITE_BUFFER, offset, size,
             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
-        if (dst) { memcpy(dst, data, size); glUnmapBuffer(GL_COPY_WRITE_BUFFER); return; }
+        if (dst) { memcpy(dst, data, size); glUnmapBuffer(GL_COPY_WRITE_BUFFER); g->invalid = 0; return; }
     }
     glBufferSubData(GL_COPY_WRITE_BUFFER, offset, size, data);
+    g->invalid = 0;
 }
 
 static void gl_buf_destroy(pkr_device *d, pkr_buffer *b)
@@ -837,12 +921,16 @@ static void gl_buf_destroy(pkr_device *d, pkr_buffer *b)
     (void)d;
     gl_buf *g = (gl_buf *)b->backend;
     if (!g) return;
+    gl_buf **link = &G.buffers;
+    while (*link && *link != g) link = &(*link)->next;
+    if (*link) *link = g->next;
     int n = g->persistent ? g->count : 1;
     for (int k = 0; k < n; ++k) {
         GLuint name = g->persistent ? g->v[k].name : g->name;
         for (int i = 0; i < 8; ++i) if (G.vb[i].buf == name) G.vb[i].set = 0;
         if (G.cur_ebo == name) G.cur_ebo = (GLuint)-1;
         if (g->persistent) {
+            if (k >= GL_BUF_VERSIONS) G.buf_extra_bytes -= g->size;
             glBindBuffer(GL_COPY_WRITE_BUFFER, name);
             glUnmapBuffer(GL_COPY_WRITE_BUFFER);
         }
@@ -986,17 +1074,34 @@ static int gl_set_mode(pkr_device *d)
     if (G.bb_w < 8) G.bb_w = 8;
     if (G.bb_h < 8) G.bb_h = 8;
     if (d->samples > 1 && !G.has_msrtt) d->samples = 0;
-    glGenTextures(1, &G.bb_tex);
-    glActiveTexture(GL_TEXTURE31); G.active_unit = 31;
-    glBindTexture(GL_TEXTURE_2D, G.bb_tex);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, (GLsizei)G.bb_w, (GLsizei)G.bb_h);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    G.tex_unit[31] = G.bb_tex; G.tex_target[31] = GL_TEXTURE_2D;
-    glGenRenderbuffers(1, &G.bb_depth);
-    glBindRenderbuffer(GL_RENDERBUFFER, G.bb_depth);
-    if (d->samples > 1) glt_rb_ms(G.rb_ms, GL_RENDERBUFFER, (GLsizei)d->samples, GL_DEPTH24_STENCIL8, (GLsizei)G.bb_w, (GLsizei)G.bb_h);
-    else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)G.bb_w, (GLsizei)G.bb_h);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        glt_allocation_error();
+        glGenTextures(1, &G.bb_tex);
+        glActiveTexture(GL_TEXTURE31); G.active_unit = 31;
+        glBindTexture(GL_TEXTURE_2D, G.bb_tex);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, (GLsizei)G.bb_w, (GLsizei)G.bb_h);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        G.tex_unit[31] = G.bb_tex; G.tex_target[31] = GL_TEXTURE_2D;
+        glGenRenderbuffers(1, &G.bb_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, G.bb_depth);
+        if (d->samples > 1) glt_rb_ms(G.rb_ms, GL_RENDERBUFFER, (GLsizei)d->samples, GL_DEPTH24_STENCIL8, (GLsizei)G.bb_w, (GLsizei)G.bb_h);
+        else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)G.bb_w, (GLsizei)G.bb_h);
+        GLuint resolve = fbo_for(G.bb_tex, 0, 0, G.bb_depth, GL_TEXTURE_2D, d->samples);
+        glBindFramebuffer(GL_FRAMEBUFFER, resolve);
+        GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        GLenum error = glt_allocation_error();
+        if (resolve && status == GL_FRAMEBUFFER_COMPLETE && error == GL_NO_ERROR) break;
+        LOGGL("scene framebuffer failed %04X/%04X; recreating single-sample storage", status, error);
+        forget_texture(G.bb_tex, G.bb_depth);
+        glDeleteTextures(1, &G.bb_tex);
+        glDeleteRenderbuffers(1, &G.bb_depth);
+        G.bb_tex = G.bb_depth = 0;
+        d->samples = 0;
+        G.ring_frame_retirement = 0;
+        if (attempt) return 0;
+    }
+    G.ring_frame_retirement = d->samples > 1;
     d->ui_split = G.bb_w < d->bb_width && G.bb_h < d->bb_height;
     if (d->ui_split) {
         glGenTextures(1, &G.ui_tex);
@@ -1191,28 +1296,79 @@ static void gl_shader_destroy(pkr_device *d, pkr_shader *s)
 }
 
 /* ------------------------------------------------------------- uniforms */
-/* Leaving a chunk fences what was drawn from it; entering one waits for its
- * previous fence (normally long signalled: the ring holds many frames). */
-static void ring_next_chunk(void)
+/* A full frame can outgrow the initial pool. Allocate a separate chunk rather
+ * than synchronising a live multisampled-to-texture attachment. */
+static uint32_t ring_grow_chunk(void)
+{
+    if (G.ring_chunks == RING_MAX) return UINT32_MAX;
+    const uint32_t c = G.ring_chunks;
+    GLuint name = 0;
+    uint8_t *ptr = NULL;
+    glGenBuffers(1, &name);
+    glBindBuffer(GL_UNIFORM_BUFFER, name);
+    if (G.buffer_storage) {
+        const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT | GL_MAP_COHERENT_BIT_EXT;
+        glt_buffer_storage(G.buffer_storage, GL_UNIFORM_BUFFER, G.ring_chunk_size, NULL, flags);
+        ptr = (uint8_t *)glMapBufferRange(GL_UNIFORM_BUFFER, 0, G.ring_chunk_size, flags);
+        if (!ptr) { glDeleteBuffers(1, &name); glGenBuffers(1, &name); glBindBuffer(GL_UNIFORM_BUFFER, name); }
+    }
+    if (!ptr) glBufferData(GL_UNIFORM_BUFFER, G.ring_chunk_size, NULL, GL_DYNAMIC_DRAW);
+    G.ring_name[c] = name; G.ring_base[c] = 0; G.ring_map[c] = ptr;
+    ++G.ring_chunks;
+    return c;
+}
+
+/* A fence splitting an EXT MSAA pass can discard its per-sample data.
+ * Retire AA chunks against the existing fence placed after scene resolve instead.
+ * A chunk used by an unfinished frame is replaced, never waited on mid-scene.
+ * Single-sample rendering retains the original per-chunk fence path. */
+static int ring_next_chunk(void)
 {
     uint32_t chunk = G.ring_chunk, next = (chunk + 1) % G.ring_chunks;
-    if (G.ring_fence[chunk]) glDeleteSync(G.ring_fence[chunk]);
-    G.ring_fence[chunk] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (G.ring_fence[next]) {
-        GLenum r = glClientWaitSync(G.ring_fence[next], GL_SYNC_FLUSH_COMMANDS_BIT, 0);
-        if (r == GL_TIMEOUT_EXPIRED) {
-            void_blocking_begin();
-            do r = glClientWaitSync(G.ring_fence[next], GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ull);
-            while (r == GL_TIMEOUT_EXPIRED);
-            void_blocking_end();
+    G.ring_frame[chunk] = G.frame;
+    if (G.ring_frame_retirement) {
+        G.ring_deferred[chunk] = 1;
+        uint32_t step;
+        for (step = 1; step < G.ring_chunks; ++step) {
+            next = (chunk + step) % G.ring_chunks;
+            if (G.ring_frame[next] <= G.completed) break;
         }
-        glDeleteSync(G.ring_fence[next]);
-        G.ring_fence[next] = 0;
+        if (step == G.ring_chunks) {
+            next = ring_grow_chunk();
+            if (next == UINT32_MAX) {
+                if (!G.ring_limit_logged++) LOGGL("AA uniform pool at limit; flushing oldest chunk once storage is exhausted");
+                next = (chunk + 1) % G.ring_chunks;
+                for (uint32_t c = 0; c < G.ring_chunks; ++c)
+                    if (G.ring_frame[c] < G.ring_frame[next]) next = c;
+                if (!frames_wait(G.ring_frame[next])) return 0;
+            }
+        }
+    } else {
+        G.ring_deferred[chunk] = 0;
+        if (G.ring_fence[chunk]) glDeleteSync(G.ring_fence[chunk]);
+        G.ring_fence[chunk] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!G.ring_fence[chunk]) { G.sync_failed = 1; return 0; }
+        /* A mode change may leave a chunk owned by a prior multisampled frame. */
+        if (G.ring_deferred[next] && !frames_wait(G.ring_frame[next])) return 0;
+        if (G.ring_fence[next]) {
+            GLenum r = glClientWaitSync(G.ring_fence[next], GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+            if (r == GL_TIMEOUT_EXPIRED) {
+                if (!sync_wait(G.ring_fence[next])) return 0;
+            } else if (!sync_complete(r)) {
+                G.sync_failed = 1;
+                return 0;
+            }
+            glDeleteSync(G.ring_fence[next]);
+            G.ring_fence[next] = 0;
+        }
     }
+    G.ring_frame[next] = 0;
+    G.ring_deferred[next] = 0;
     G.ring_chunk = next;
     G.ring_used = 0;
     /* A binding whose data sat in a chunk written again must upload anew. */
     memset(G.last_block_size, 0, sizeof G.last_block_size);
+    return 1;
 }
 
 /* QA (debug.pk.glexp bit 8): how many uses the most used object of each kind collects
@@ -1279,13 +1435,13 @@ static void census_frame(void)
     C.sum_passes = 0;
 }
 
-static void upload_block(int binding, const void *data, uint32_t size)
+static int upload_block(int binding, const void *data, uint32_t size)
 {
-    if (!size) return;
-    if (size <= sizeof G.last_block[0] && size == G.last_block_size[binding] && !memcmp(G.last_block[binding], data, size)) return;
+    if (!size) return 1;
+    if (size <= sizeof G.last_block[0] && size == G.last_block_size[binding] && !memcmp(G.last_block[binding], data, size)) return 1;
     uint32_t aligned = (size + G.ring_align - 1) / G.ring_align * G.ring_align;
-    if (aligned > G.ring_chunk_size) return;
-    if (G.ring_used + aligned > G.ring_chunk_size) ring_next_chunk();
+    if (aligned > G.ring_chunk_size) return 0;
+    if (G.ring_used + aligned > G.ring_chunk_size) abort(); /* upload_blocks reserved the draw */
     const uint32_t c = G.ring_chunk;
     const GLintptr at = G.ring_base[c] + (GLintptr)G.ring_used;
     if (G.ring_map[c]) memcpy(G.ring_map[c] + G.ring_used, data, size);
@@ -1294,9 +1450,9 @@ static void upload_block(int binding, const void *data, uint32_t size)
         /* No GL_MAP_INVALIDATE_RANGE_BIT: with it Qualcomm's driver garbles bytes outside the range that queued draws still read (The Sims 2, Adreno 650/735, 2026-11-22; wiki note 23). */
         void *dst = glMapBufferRange(GL_UNIFORM_BUFFER, at, (GLsizeiptr)size,
             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
-        if (!dst) return;
+        if (!dst) return 0;
         memcpy(dst, data, size);
-        glUnmapBuffer(GL_UNIFORM_BUFFER);
+        if (!glUnmapBuffer(GL_UNIFORM_BUFFER)) return 0;
     }
     glBindBufferRange(GL_UNIFORM_BUFFER, (GLuint)binding, G.ring_name[c], at, size);
     census_add(CEN_UBO, G.ring_name[c]);
@@ -1304,6 +1460,25 @@ static void upload_block(int binding, const void *data, uint32_t size)
     G.ring_used += aligned;
     if (size <= sizeof G.last_block[0]) { memcpy(G.last_block[binding], data, size); G.last_block_size[binding] = size; }
     else G.last_block_size[binding] = 0;
+    return 1;
+}
+
+/* Reserve the worst case before any upload. A chunk switch invalidates cached
+ * bindings, so the reservation must include their re-uploads as well. */
+static int upload_blocks(const void *const data[4], const uint32_t sizes[4])
+{
+    if (G.sync_failed) return 0;
+    uint32_t bytes = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        bytes += (sizes[i] + G.ring_align - 1) / G.ring_align * G.ring_align;
+    if (bytes > G.ring_chunk_size) abort();
+    if (G.ring_used + bytes > G.ring_chunk_size && !ring_next_chunk()) return 0;
+    for (unsigned i = 0; i < 4; ++i) if (!upload_block((int)i, data[i], sizes[i])) {
+        memset(G.last_block_size, 0, sizeof G.last_block_size);
+        if (!G.uniform_failure_logged++) LOGGL("uniform upload failed; skipping draw until all bindings upload successfully");
+        return 0;
+    }
+    return 1;
 }
 
 /* ------------------------------------------------------------- vertex input */
@@ -1349,7 +1524,7 @@ static int setup_vertices(pkr_device *d, const gl_program *p, int32_t base_verte
         /* a buffer that keeps its name is not looked up (a cache miss per stream and draw) */
         GLuint name = b->gl_name;
         gl_buf *g = name ? NULL : (gl_buf *)b->backend;
-        if (g) name = g->name;
+        if (g) { if (g->invalid) return 0; name = g->name; }
         GLint size; GLenum type; GLboolean norm;
         if (!name || !gl_vertex_format(e->type, &size, &type, &norm)) continue;
         if (g) {
@@ -1596,8 +1771,22 @@ static void apply_raster(pkr_device *d)
 /* ------------------------------------------------------------- frame */
 static void gl_begin_frame(pkr_device *d)
 {
-    (void)d;
     follow_window();
+    frames_recover();
+    G.ring_frame_retirement = d->samples > 1;
+    if (G.ring_frame_retirement) {
+        /* The preceding present left the scene unbound. Poll and delete old
+         * single-sample-mode fences here, before any multisampled draw. */
+        frames_poll();
+        frames_recover();
+        for (uint32_t c = 0; c < G.ring_chunks; ++c) {
+            if (G.ring_fence[c] && G.ring_frame[c] <= G.completed) {
+                glDeleteSync(G.ring_fence[c]);
+                G.ring_fence[c] = 0;
+            }
+        }
+    }
+    if (G.buf_extra_bytes) { frames_poll(); frames_recover(); buf_retire_extra(); }
 }
 
 /* A render target cleared whole starts the frame on a copy the GPU is done with (gl_tex). */
@@ -1618,7 +1807,7 @@ static void rt_next_version(gl_tex *t)
         gl_check("render target version");
     } else if (t->ver_used[next] > G.completed) {
         frames_poll();
-        if (t->ver_used[next] > G.completed) { ++G.rt_waits; frames_wait(t->ver_used[next]); }
+        if (t->ver_used[next] > G.completed) { ++G.rt_waits; if (!frames_wait(t->ver_used[next])) return; }
     }
     t->cur = next;
     t->name = t->ver[next];
@@ -1640,6 +1829,7 @@ static void rt_clear_rename(pkr_device *d, uint32_t flags)
 static void gl_clear(pkr_device *d, uint32_t flags, uint32_t color, float z, uint32_t stencil)
 {
     rt_clear_rename(d, flags);
+    if (G.sync_failed) return;
     bind_targets(d);
     ++PT.clears;
     G.raster_valid = 0;
@@ -1840,6 +2030,7 @@ static void bl_frame(pkr_device *d)
 
 static void gl_draw(pkr_device *d, const pkr_draw *draw)
 {
+    if (G.sync_failed) return;
     if (__builtin_expect(BL.on, 0)) bl_pre_draw(d, draw);
     bind_targets(d);
     ++PT.draws;
@@ -1850,14 +2041,12 @@ static void gl_draw(pkr_device *d, const pkr_draw *draw)
     int32_t emulate_base = draw->indexed && !G.has_base_vertex ? draw->base_vertex : 0;
     if (!setup_vertices(d, p, emulate_base)) return;
     /* uniform blocks */
-    static uint8_t constants[256 * 16 + 64 * 16];
-    if (draw->vs) upload_block(0, constants, pkr_shader_pack_constants(draw->vs, &d->st, constants, sizeof constants));
-    if (draw->ps) upload_block(1, constants, pkr_shader_pack_constants(draw->ps, &d->st, constants, sizeof constants));
-    if (!draw->vs || !draw->ps) {
-        static pkr_ff_uniforms ff;
-        pkr_ff_uniforms_fill(d, &ff);
-        upload_block(2, &ff, sizeof ff);
-    }
+    static uint8_t constants[2][256 * 16 + 64 * 16];
+    static pkr_ff_uniforms ff;
+    uint32_t sizes[4] = {0, 0, 0, 64};
+    if (draw->vs) sizes[0] = pkr_shader_pack_constants(draw->vs, &d->st, constants[0], sizeof constants[0]);
+    if (draw->ps) sizes[1] = pkr_shader_pack_constants(draw->ps, &d->st, constants[1], sizeof constants[1]);
+    if (!draw->vs || !draw->ps) { pkr_ff_uniforms_fill(d, &ff); sizes[2] = sizeof ff; }
     float port[16] = {0};
     float vw = (float)(d->st.viewport.w ? d->st.viewport.w : 1) * G.target_scale;
     float vh = (float)(d->st.viewport.h ? d->st.viewport.h : 1) * G.target_scale;
@@ -1870,7 +2059,8 @@ static void gl_draw(pkr_device *d, const pkr_draw *draw)
     port[8] = (float)((fc >> 16) & 255) / 255.0f; port[9] = (float)((fc >> 8) & 255) / 255.0f;
     port[10] = (float)(fc & 255) / 255.0f; port[11] = 1.0f;
     port[12] = 1.0f; port[13] = 0.0f;
-    upload_block(3, port, sizeof port);
+    const void *blocks[4] = { constants[0], constants[1], &ff, port };
+    if (!upload_blocks(blocks, sizes)) return;
     bind_textures(d, p, draw);
     apply_raster(d);
     GLenum prim = gl_prim(draw->primitive);
@@ -1880,6 +2070,7 @@ static void gl_draw(pkr_device *d, const pkr_draw *draw)
         GLuint name = ib->gl_name;
         gl_buf *g = name ? NULL : (gl_buf *)ib->backend;
         if (g) {
+            if (g->invalid) return;
             name = g->name;
             buf_mark_used(ib);
             if (g->persistent && G.flush_uses) dyn_use(g);
@@ -1906,6 +2097,7 @@ static int gl_copy_backbuffer(pkr_device *d, pkr_texture *dst)
 {
     gl_tex *t = (gl_tex *)dst->backend;
     if (!t || !t->name || t->target != GL_TEXTURE_2D) return 0;
+    if (pkr_trace_frame) LOGGL("trace interruption: CopyBackBuffer after %u pass draws", PT.draws);
     int ui = d->ui_promoted && G.ui_tex;
     uint32_t sw = ui ? d->bb_width : G.bb_w, sh = ui ? d->bb_height : G.bb_h;
     GLuint src_fbo = fbo_for(ui ? G.ui_tex : G.bb_tex, 0, 0, 0, GL_TEXTURE_2D, 0);   /* the resolved scene */
@@ -1932,6 +2124,7 @@ static int gl_copy_depth(pkr_device *d, pkr_texture *dst)
     GLuint src_rb = d->st.depth.tex ? ((gl_tex *)d->st.depth.tex->backend)->rb : G.bb_depth;
     /* a multisampled depth may only be resolved 1:1 (GL_INVALID_OPERATION otherwise) */
     if (src_rb == G.bb_depth && d->samples > 1 && (dst->width != G.bb_w || dst->height != G.bb_h)) return 0;
+    if (pkr_trace_frame) LOGGL("trace interruption: CopyDepth after %u pass draws", PT.draws);
     GLuint src_fbo = fbo_for(0, 0, 0, src_rb, GL_TEXTURE_2D, 0);
     GLuint dst_fbo = fbo_for(0, 0, 0, t->rb, GL_TEXTURE_2D, 0);
     uint32_t sw = d->st.depth.tex ? d->st.depth.tex->width : G.bb_w, sh = d->st.depth.tex ? d->st.depth.tex->height : G.bb_h;
@@ -1998,6 +2191,7 @@ static int gl_hit_init(void)
     G.hit.sampler = sampler_for(linear_clamp, 0);
     glGenVertexArrays(1, &G.hit.vao);
     G.hit.ready = 1;
+    LOGGL("hit blur programs linked (GLSL ES 3.10)");
     return 1;
 }
 
@@ -2046,6 +2240,7 @@ static int gl_hit_blur(pkr_device *d, unsigned slot, float history_weight, float
     pkr_hit_blur_size(sw, sh, &w, &h);
     if (history->w != w || history->h != h) history_weight = 0.0f;
     if (!gl_hit_history_prepare(history, w, h)) return 0;
+    if (pkr_trace_frame) LOGGL("trace interruption: hit blur after %u pass draws", PT.draws);
 
     /* Leaving the scene FBO makes its resolved color available as a texture even with MSAA.
      * Draw back through the same color/depth attachment pair after reading it. */
@@ -2336,6 +2531,11 @@ static void gl_present(pkr_device *d)
     if (__builtin_expect(BL.on, 0)) bl_frame(d);
     follow_window();
     if (G.surface == EGL_NO_SURFACE) {
+        /* End the scene pass even while suspended: boundary recovery may finish
+         * the queue, and must not run with a live MSAA attachment bound. */
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        G.cur_fbo = (GLuint)-1;
+        G.raster_valid = 0;
         frames_close();
         glFlush();
         void_blocking_begin();
@@ -2437,6 +2637,7 @@ static void gl_query_destroy(pkr_device *d, pkr_query *q) { (void)d; gl_query *g
 
 static uint8_t *gl_read_backbuffer(pkr_device *d, uint32_t *w, uint32_t *h)
 {
+    if (pkr_trace_frame) LOGGL("trace interruption: readback after %u pass draws", PT.draws);
     int ui = d->ui_promoted && G.ui_tex;
     uint32_t rw = ui ? d->bb_width : G.bb_w, rh = ui ? d->bb_height : G.bb_h;
     GLuint fbo = fbo_for(ui ? G.ui_tex : G.bb_tex, 0, 0, 0, GL_TEXTURE_2D, 0);

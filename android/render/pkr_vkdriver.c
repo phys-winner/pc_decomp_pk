@@ -96,8 +96,29 @@ static void environment_file(const char *path)
     fclose(in);
 }
 
+/* PKR_A650_WORKAROUND_BEGIN */
+static int a650_identity(const char *gpu, const char *soc)
+{
+    const char *adreno = gpu ? strstr(gpu, "Adreno") : NULL;
+    const char *number = adreno ? strpbrk(adreno, "0123456789") : NULL;
+    if (number) return atoi(number) == 650;
+    /* Fallback for the verified SM8250 device family when KGSL sysfs is hidden. */
+    return soc && strstr(soc, "SM8250") != NULL;
+}
+
+static int a650_device(void)
+{
+    char gpu[128] = "", soc[PROP_VALUE_MAX] = "";
+    FILE *in = fopen("/sys/class/kgsl/kgsl-3d0/gpu_model", "r");
+    if (in) { (void)fgets(gpu, sizeof gpu, in); fclose(in); }
+    __system_property_get("ro.soc.model", soc);
+    return a650_identity(gpu, soc);
+}
+/* PKR_A650_WORKAROUND_END */
+
 static void driver_environment(int kind)
 {
+    unsetenv("PKR_TURNIP_DRAW_ORDER");
     if (kind == PKR_VK_PANVK) {
         /* PanVK presented corrupted frames with tiled gralloc buffers on these two devices in the
          * Frostpunk and The Sims 2 ports; the condition is theirs, by device. */
@@ -118,9 +139,15 @@ static void driver_environment(int kind)
     char base[1100];
     snprintf(base, sizeof base, "%s", void_data_dir());
     char *slash = strrchr(base, '/');
-    if (!slash) return;
-    snprintf(slash, sizeof base - (size_t)(slash - base), "/vulkan.env");
-    environment_file(base);
+    if (slash) {
+        snprintf(slash, sizeof base - (size_t)(slash - base), "/vulkan.env");
+        environment_file(base);
+    }
+    /* A650 also reproduces this texture corruption with imported Mesa 27.
+     * An explicit TU_DEBUG (including empty) or TU_DEBUG_FILE takes priority. */
+    if (kind == PKR_VK_TURNIP && !getenv("TU_DEBUG") && !getenv("TU_DEBUG_FILE") && a650_device()) {
+        setenv("PKR_TURNIP_DRAW_ORDER", "1", 1);
+    }
 }
 
 PFN_vkGetInstanceProcAddr pkr_vk_open(int kind, char *error, size_t error_size)

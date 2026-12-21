@@ -361,11 +361,14 @@ static void sha256_selftest(void)
     if (memcmp(out, abc, 32)) void_fatal("sha256 abc selftest failed");
 }
 
-/* pe_images.c: the prepared image of a lifted module, made from the game's Bin folder. */
+#include "pk_exe_layout.h"
+
+/* pe_images.c: a checked image from the base game's Bin folder. */
 uint8_t *void_pe_image(const char *file, uint32_t base, int optional, size_t *size);
+void void_pe_problem_set(const char *kind,const char *file);
 
 /* Maps the image file at `path`, or the bytes `prepared` already made of it (owned: freed here). */
-static int map_image(void_module *m, const char *path, uint32_t expected_base, uint8_t *prepared, size_t prepared_size)
+static int map_image(void_module *m, const char *path, uint32_t expected_base, uint8_t *prepared, size_t prepared_size, int overridden)
 {
     size_t file_size = prepared_size;
     uint8_t *file = prepared ? prepared : read_file(path, &file_size);
@@ -385,6 +388,14 @@ static int map_image(void_module *m, const char *path, uint32_t expected_base, u
         void_log("[void] %s is not a PE32 i386 image", path);
         free(file);
         return 0;
+    }
+    if (overridden) {
+        if (!pk_exe_layout_ok(m->name,file,file_size)) {
+            void_log("[port] PE layout refused: %s",m->name);
+            void_pe_problem_set("mismatch",m->name);
+            free(file); return 0;
+        }
+        void_log("[port] PE identity check: %s reference layout, changed writable data accepted",m->name);
     }
     uint32_t image_base = *(uint32_t *)(file + lfanew + 0x34);
     uint32_t image_size = *(uint32_t *)(file + lfanew + 0x50);
@@ -612,12 +623,20 @@ static void add_system_pseudos(void)
         if (!is_lifted_name(pseudo_names[i])) add_pseudo(pseudo_names[i]);
 }
 
-/* image_dir: a folder of prepared images (a tool's start); empty: pe_images.c makes them from the game's Bin. */
+static int prepared_image_path(const char *folder,const char *file,char *path,size_t capacity)
+{
+    if (!folder || !*folder || (strcmp(file,"Engine.dll") && strcmp(file,"Painkiller.exe"))) return 0;
+    int n=snprintf(path,capacity,"%s/%s",folder,file);
+    return n>=0 && (size_t)n<capacity && !access(path,F_OK);
+}
+
+/* Partial overrides: only Engine.dll/Painkiller.exe can replace checked base images.
+ * Explicit tool folders cannot bypass auxiliary-module identity or reference layout validation. */
 int void_modules_init(const char *image_dir)
 {
     add_system_pseudos();
     int from_folder = image_dir && *image_dir;
-    void_log("[void] PE images from %s", from_folder ? image_dir : "the game's Bin folder");
+    void_log("[void] PE images from checked base%s%s",from_folder ? "; optional Engine.dll/Painkiller.exe overrides: " : "",from_folder ? image_dir : "");
     for (size_t i = 0; i < sizeof lifted / sizeof lifted[0]; ++i) {
         if (module_count >= MAX_MODULES) void_fatal("module table full");
         void_module *m = &modules[module_count++];
@@ -628,10 +647,9 @@ int void_modules_init(const char *image_dir)
         char path[1024];
         uint8_t *prepared = NULL;
         size_t prepared_size = 0;
-        const char *texture_exe = lifted[i].exe ? getenv("PORT_TEXTURE_EXE") : NULL;
-        if (texture_exe && *texture_exe) snprintf(path, sizeof path, "%s", texture_exe);
-        else if (from_folder) snprintf(path, sizeof path, "%s/%s", image_dir, lifted[i].file);
-        else {
+        int overridden=0;
+        overridden=prepared_image_path(image_dir,lifted[i].file,path,sizeof path);
+        if (!overridden) {
             snprintf(path, sizeof path, "%s", lifted[i].file);
             prepared = void_pe_image(lifted[i].file, lifted[i].base, lifted[i].optional, &prepared_size);
             if (!prepared && lifted[i].optional && errno == ENOENT) {
@@ -646,7 +664,7 @@ int void_modules_init(const char *image_dir)
             --module_count;
             continue;
         }
-        if (!map_image(m, path, lifted[i].base, prepared, prepared_size)) return 0;
+        if (!map_image(m, path, lifted[i].base, prepared, prepared_size, overridden)) return 0;
         if (lifted[i].exe) { exe_base = m->base; SET_MODULE_STATE(m, ST_READY); m->refs = 1; }
         void_log("[void] mapped %s at %08X size %08X entry %08X", m->name, m->base, m->size, m->entry);
         extern void pk_port_image_mapped(const char *name, uint32_t base, uint32_t size);

@@ -361,7 +361,8 @@ def fsr_sources():
     rcas = ("AF4 FsrRcasLoadF(ASU2 p){return texelFetch(image,clamp(p,ivec2(0),textureSize(image,0)-1),0);}\n"
             "void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b){}\n"
             "void main(){vec3 c;FsrRcasF(c.r,c.g,c.b,uvec2(gl_FragCoord.xy),con0);color=vec4(c,1.);}\n")
-    vertex = ("#version 450\n"
+    # PKR_RENDERFIX1: fullscreen vertices participate in the library contract.
+    vertex = ("#version 450\ninvariant gl_Position;\nprecise gl_Position;\n"
               "void main(){vec2 p=vec2(float(gl_VertexIndex&1),float(gl_VertexIndex>>1));gl_Position=vec4(p*2.-1.,0.,1.);}\n")
     return {
         "fsr_vs": ("vert", vertex),
@@ -378,6 +379,11 @@ def glslc(stage, source, path):
     if result.returncode:
         raise RuntimeError(f"glslc failed for {path.name}:\n{result.stdout}{result.stderr}")
     data = spv.read_bytes()
+    # PKR_RENDERFIX1: reject an invalid module before packing it into APK assets.
+    validation = subprocess.run([str(GLSLC.with_name("spirv-val.exe")), "--target-env", "vulkan1.0", str(spv)],
+                                capture_output=True, text=True)
+    if validation.returncode:
+        raise RuntimeError(f"spirv-val failed for {path.name}:\n{validation.stdout}{validation.stderr}")
     return list(struct.unpack(f"<{len(data) // 4}I", data))
 
 
@@ -571,7 +577,7 @@ def main():
                                 ("hit_reduce", "frag", "#define PKR_HIT_REDUCE 1\n"),
                                 ("hit_blend", "frag", "")):
         body = defines + (SHADERS / f"hit.{stage}").read_text(encoding="utf-8")
-        entry = {"name": key, "gles": "#version 300 es\nprecision highp float;\n" + body}
+        entry = {"name": key, "gles": "#version 310 es\n" + ("precision highp float;\n" if stage == "frag" else "") + body}
         builtins[key] = entry
         jobs.append((stage, "#version 450\n#define PKR_VULKAN 1\n" + body, spv_dir / f"{key}.{stage}", entry, "spv"))
     with ThreadPoolExecutor(max_workers=int(os.environ.get("PK_JOBS", "3"))) as pool:

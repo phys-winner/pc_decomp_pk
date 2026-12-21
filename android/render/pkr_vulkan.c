@@ -46,7 +46,7 @@ extern int pkr_trace_frame;
  * them are Vulkan 1.0 core, VK_KHR_surface, VK_KHR_android_surface or VK_KHR_swapchain. */
 #define PKR_VK_GLOBAL(X) X(vkCreateInstance)
 #define PKR_VK_INSTANCE(X)     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties)     X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFeatures) X(vkGetPhysicalDeviceQueueFamilyProperties)     X(vkGetPhysicalDeviceFormatProperties) X(vkEnumerateDeviceExtensionProperties) X(vkCreateDevice)     X(vkGetDeviceProcAddr) X(vkCreateAndroidSurfaceKHR) X(vkDestroySurfaceKHR)     X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR)     X(vkGetPhysicalDeviceSurfacePresentModesKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR)
-#define PKR_VK_DEVICE(X)     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkQueuePresentKHR)     X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory)     X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory)     X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory)     X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler)     X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreatePipelineCache) X(vkGetPipelineCacheData)     X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout)     X(vkCreateDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets)     X(vkCreateRenderPass) X(vkDestroyRenderPass) X(vkCreateFramebuffer) X(vkDestroyFramebuffer)     X(vkCreateCommandPool) X(vkResetCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer)     X(vkCreateFence) X(vkResetFences) X(vkGetFenceStatus) X(vkWaitForFences) X(vkCreateSemaphore) X(vkDestroySemaphore)     X(vkCreateQueryPool) X(vkGetQueryPoolResults)     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR)     X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets)     X(vkCmdBindVertexBuffers) X(vkCmdBindIndexBuffer) X(vkCmdDraw) X(vkCmdDrawIndexed)     X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference)     X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdPushConstants) X(vkCmdClearAttachments)     X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdCopyImage) X(vkCmdBlitImage)     X(vkCmdBeginQuery) X(vkCmdEndQuery) X(vkCmdResetQueryPool)
+#define PKR_VK_DEVICE(X)     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkQueuePresentKHR)     X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory)     X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory)     X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory)     X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler)     X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreatePipelineCache) X(vkGetPipelineCacheData)     X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout)     X(vkCreateDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets)     X(vkCreateRenderPass) X(vkDestroyRenderPass) X(vkCreateFramebuffer) X(vkDestroyFramebuffer)     X(vkCreateCommandPool) X(vkResetCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer)     X(vkCreateFence) X(vkResetFences) X(vkGetFenceStatus) X(vkWaitForFences) X(vkCreateSemaphore) X(vkDestroySemaphore)     X(vkCreateQueryPool) X(vkGetQueryPoolResults)     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR)     X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets)     X(vkCmdBindVertexBuffers) X(vkCmdBindIndexBuffer) X(vkCmdDraw) X(vkCmdDrawIndexed)     X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference)     X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdPushConstants) X(vkCmdClearAttachments)     X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdCopyImage) X(vkCmdBlitImage)     X(vkCmdBeginQuery) X(vkCmdEndQuery) X(vkCmdResetQueryPool) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage)
 #define PKR_VK_DECLARE(name) static PFN_##name name;
 PKR_VK_GLOBAL(PKR_VK_DECLARE)
 PKR_VK_INSTANCE(PKR_VK_DECLARE)
@@ -78,7 +78,7 @@ typedef struct vk_tex {
     VkFormat format;
     int kind, depth, compressed, render_target, is_bb;
     uint32_t width, height, layers, levels, depth3d, samples;
-    VkImageLayout layout;         /* of every subresource, after everything recorded so far */
+    VkImageLayout layout;         /* all subresources at pass boundaries (the pass restores it) */
     uint32_t used;                /* serial of the main command buffer that last used it */
 } vk_tex;
 
@@ -120,6 +120,17 @@ typedef struct vk_pipe_key {
 
 typedef struct vk_pipe { vk_pipe_key key; uint32_t hash; VkPipeline pipe; struct vk_pipe *next; } vk_pipe;
 
+/* Failure records are separate from the successful object caches. */
+typedef struct vk_retry {
+    int kind;
+    uint32_t size, frame, attempts;
+    uint8_t key[sizeof(vk_pipe_key)];
+    struct vk_retry *next;
+} vk_retry;
+
+enum { RETRY_LIBRARY, RETRY_BUILTIN, RETRY_FF, RETRY_PIPE };
+enum { FF_PIXEL_MODULES = 6561 }; /* 3^8: one dimension for each sampler. */
+
 typedef struct vk_rp_key {
     VkFormat cfmt, dfmt;
     uint32_t samples;
@@ -143,13 +154,18 @@ typedef struct vk_ring {
     uint32_t chunk_serial[64];
 } vk_ring;
 
+typedef struct vk_descriptor_pool {
+    VkDescriptorPool handle;
+    uint32_t sets_left, samplers_left;
+} vk_descriptor_pool;
+
 typedef struct vk_slot {
     VkCommandPool pool;
     VkCommandBuffer pre, main;
     VkFence fence;
     VkSemaphore acquire;
-    VkDescriptorPool dpools[16];
-    int dpool_count, dpool_cur;
+    vk_descriptor_pool *dpools;
+    int dpool_count, dpool_cur, dpool_capacity;
     uint32_t serial;              /* the serial its fence signals */
     int submitted;
     vk_tex gamma_lut;
@@ -232,6 +248,8 @@ typedef struct vk_state {
     vk_module *modules[256];
     uint32_t next_uid;
     vk_pipe *pipes[1024];
+    vk_retry *failures;
+    VkShaderModule ff_pixel_modules[FF_PIXEL_MODULES];
     int pipe_count, pipes_new;
     VkPipelineCache pcache;
     struct { uint64_t key; VkSampler s; } samplers[256];
@@ -262,6 +280,8 @@ typedef struct vk_state {
     /* readback */
     VkBuffer rb_buf; vk_mem rb_mem; uint32_t rb_size;
     char cache_dir[1024];
+    int turnip_draw_order;
+    unsigned turnip_scene_draws;
     int log_draw_errors;
     uint32_t vtype_float;         /* D3DDECLTYPEs with a vertex format (integers via UNORM/SNORM) */
     VkShaderModule builtin_modules[PKR_BUILTIN_COUNT];
@@ -503,7 +523,10 @@ static void slot_begin(void)
 {
     vk_slot *s = &V.slots[V.cur];
     check(vkResetCommandPool(V.dev, s->pool, 0), "vkResetCommandPool");
-    for (int i = 0; i < s->dpool_count; ++i) vkResetDescriptorPool(V.dev, s->dpools[i], 0);
+    for (int i = 0; i < s->dpool_count; ++i) {
+        check(vkResetDescriptorPool(V.dev, s->dpools[i].handle, 0), "vkResetDescriptorPool");
+        s->dpools[i].sets_left = 1024; s->dpools[i].samplers_left = 8192;
+    }
     s->dpool_cur = 0;
     VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -586,9 +609,13 @@ static int ring_create(vk_ring *r, uint32_t size, uint32_t chunk, VkBufferUsageF
     return r->mem.map != NULL;
 }
 
-/* Space for `size` bytes aligned to `align`; returns the offset. */
+/* PKR_RING_SPAN_BEGIN */
+/* Space for `size` bytes aligned to `align`; returns the offset.
+ * Each reservation fits a chunk; every operation that can flush happens here,
+ * before the caller copies any bytes or records references to the reservation. */
 static uint32_t ring_alloc(vk_ring *r, uint32_t size, uint32_t align)
 {
+    if (size > r->chunk) { LOGVK("ring reservation exceeds a chunk: %u > %u", size, r->chunk); abort(); }
     uint32_t at = (r->used + align - 1) / align * align;
     if (at + size > (r->cur + 1) * r->chunk) {
         r->chunk_serial[r->cur] = V.serial;
@@ -601,6 +628,32 @@ static uint32_t ring_alloc(vk_ring *r, uint32_t size, uint32_t align)
     r->chunk_serial[r->cur] = V.serial;
     return at;
 }
+
+/* A draw's blocks share ONE reservation: no later block can flush away the
+ * lifetime of an earlier block. Empty bindings may share an aligned offset. */
+static uint32_t ring_alloc_blocks(vk_ring *r, const uint32_t *sizes, uint32_t count,
+                                 uint32_t align, uint32_t *offsets)
+{
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        size = (size + align - 1) / align * align;
+        offsets[i] = size;
+        size += sizes[i];
+    }
+    uint32_t base = ring_alloc(r, size, align);
+    for (uint32_t i = 0; i < count; ++i) offsets[i] += base;
+    return base;
+}
+
+/* Stamp at command recording too: this is the serial that actually references
+ * these bytes, which may differ from a serial observed before reservation. */
+static void ring_reference(vk_ring *r, uint32_t offset, uint32_t size)
+{
+    if (!size) return;
+    uint32_t last = (offset + size - 1) / r->chunk;
+    for (uint32_t c = offset / r->chunk; c <= last; ++c) r->chunk_serial[c] = V.serial;
+}
+/* PKR_RING_SPAN_END */
 
 /* ============================================================= formats */
 static VkFormat vk_format(uint8_t gpu)
@@ -687,6 +740,29 @@ static void transition(VkCommandBuffer cb, vk_tex *t, VkImageLayout to)
     if (t->layout == to) return;
     barrier(cb, t, to, 0, t->levels);
 }
+
+/* PKR_ATTACHMENT_SPAN_BEGIN */
+/* Every subresource enters the render pass's FINAL layout together. The pass
+ * may temporarily transition one face/mip, but returns it to that same layout;
+ * the whole-image tracker is then true again at every pass boundary. Initialize
+ * fresh layered/mipped targets together too, so another face's first LOAD does
+ * not read undefined contents after its layout was made valid. */
+static void attachment_prepare(vk_tex *t, VkImageLayout final)
+{
+    if (t->layout == VK_IMAGE_LAYOUT_UNDEFINED && (t->layers > 1 || t->levels > 1)) {
+        transition(main_cb(), t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageSubresourceRange range = { aspect_of(t), 0, t->levels, 0, t->layers };
+        if (t->depth) {
+            VkClearDepthStencilValue clear = { 1.0f, 0 };
+            vkCmdClearDepthStencilImage(main_cb(), t->image, t->layout, &clear, 1, &range);
+        } else {
+            VkClearColorValue clear = { .float32 = { 0, 0, 0, 0 } };
+            vkCmdClearColorImage(main_cb(), t->image, t->layout, &clear, 1, &range);
+        }
+    }
+    transition(main_cb(), t, final);
+}
+/* PKR_ATTACHMENT_SPAN_END */
 
 /* The command buffer for work on `t`: `pre` while the frame has not used it,
  * else `main` outside a render pass. */
@@ -856,6 +932,7 @@ static void vk_tex_upload(pkr_device *d, pkr_texture *pt, uint32_t face, uint32_
     c.imageExtent.width = w > level_w - x ? level_w - x : w;
     c.imageExtent.height = h > level_h - y ? level_h - y : h;
     c.imageExtent.depth = slices;
+    if (!temp) ring_reference(&V.staging, src_off, total);
     vkCmdCopyBufferToImage(cb, src_buf, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     transition(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
@@ -1090,7 +1167,7 @@ static VkRenderPass render_pass(const vk_rp_key *k)
     sp.pDepthStencilAttachment = k->dfmt ? &dref : NULL;
     /* Conservative external dependencies order the pass after earlier
      * rendering, uploads and copies, and later sampling and copies after it. */
-    VkSubpassDependency dep[2];
+    VkSubpassDependency dep[3];
     memset(dep, 0, sizeof dep);
     dep[0].srcSubpass = VK_SUBPASS_EXTERNAL; dep[0].dstSubpass = 0;
     dep[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
@@ -1111,7 +1188,14 @@ static VkRenderPass render_pass(const vk_rp_key *k)
     VkRenderPassCreateInfo ci = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO };
     ci.attachmentCount = n; ci.pAttachments = at;
     ci.subpassCount = 1; ci.pSubpasses = &sp;
-    ci.dependencyCount = 2; ci.pDependencies = dep;
+    if (V.turnip_draw_order) {
+        dep[2].srcSubpass = dep[2].dstSubpass = 0;
+        dep[2].srcStageMask = dep[2].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        dep[2].srcAccessMask = 0;
+        dep[2].dstAccessMask = 0;
+        dep[2].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+    }
+    ci.dependencyCount = V.turnip_draw_order ? 3 : 2; ci.pDependencies = dep;
     VkRenderPass rp = VK_NULL_HANDLE;
     check(vkCreateRenderPass(V.dev, &ci, NULL, &rp), "vkCreateRenderPass");
     if (V.rp_count < 64) { V.rps[V.rp_count].key = *k; V.rps[V.rp_count].rp = rp; ++V.rp_count; }
@@ -1223,6 +1307,17 @@ static void pass_end(void)
     V.dyn_valid = 0;
 }
 
+/* A650 Turnip can sample the wrong immutable texture in overlapping draws.
+ * A fragment execution dependency cures the observed defect without flushing
+ * attachments or ending the render pass. Covered by the BY_REGION self-dependency. */
+static void turnip_draw_barrier(void)
+{
+    if (!V.pass_active) return;
+    vkCmdPipelineBarrier(main_cb(), VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_DEPENDENCY_BY_REGION_BIT,
+        0, NULL, 0, NULL, 0, NULL);
+}
+
 /* Begins the pass of `t`; `clear` (1 colour, 2 depth, 4 stencil) loads those
  * attachments cleared to the values given. */
 static void pass_begin(const vk_target *t, uint32_t clear, const VkClearValue *cc, const VkClearValue *dc)
@@ -1237,27 +1332,18 @@ static void pass_begin(const vk_target *t, uint32_t clear, const VkClearValue *c
     if (t->color) {
         k.cfmt = t->color->format; k.samples = t->color->samples;
         k.cload = (clear & 1) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-        k.cinit = t->color->layout;
-        if (k.cinit != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL && k.cinit != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
-            k.cinit != VK_IMAGE_LAYOUT_UNDEFINED) {
-            transition(main_cb(), t->color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            k.cinit = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        }
-        if (k.cload == VK_ATTACHMENT_LOAD_OP_LOAD && k.cinit == VK_IMAGE_LAYOUT_UNDEFINED) {
+        if (k.cload == VK_ATTACHMENT_LOAD_OP_LOAD && t->color->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
             k.cload = VK_ATTACHMENT_LOAD_OP_CLEAR;
             fresh_c = 1;
         }
         k.cfinal = t->color->is_bb ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        attachment_prepare(t->color, k.cfinal);
+        k.cinit = k.cfinal;
     }
     if (t->depth) {
         k.dfmt = t->depth->format; if (!k.samples) k.samples = t->depth->samples;
         k.dload = (clear & 6) == 6 || ((clear & 2) && !has_stencil(k.dfmt)) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-        k.dinit = t->depth->layout;
-        if (k.dinit != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL && k.dinit != VK_IMAGE_LAYOUT_UNDEFINED) {
-            transition(main_cb(), t->depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-            k.dinit = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        }
-        if (k.dload == VK_ATTACHMENT_LOAD_OP_LOAD && k.dinit == VK_IMAGE_LAYOUT_UNDEFINED) {
+        if (k.dload == VK_ATTACHMENT_LOAD_OP_LOAD && t->depth->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
             /* the aspects this call clears keep their values; the in-pass clear below is skipped */
             if (dc && (clear & 2)) dval.depthStencil.depth = dc->depthStencil.depth;
             if (dc && (clear & 4)) dval.depthStencil.stencil = dc->depthStencil.stencil;
@@ -1265,6 +1351,8 @@ static void pass_begin(const vk_target *t, uint32_t clear, const VkClearValue *c
             fresh_d = 1;
         }
         k.dfinal = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        attachment_prepare(t->depth, k.dfinal);
+        k.dinit = k.dfinal;
     }
     VkRenderPass rp = render_pass(&k);
     VkRenderPass compat = compat_pass(k.cfmt, k.dfmt, k.samples);
@@ -1356,23 +1444,69 @@ static uint64_t fnv64(const void *data, size_t n)
     return h;
 }
 
+/* Five attempts, at least 60 game frames apart, shared by every draw using
+ * the same underlying object. A slot flush is not a new game frame. */
+static vk_retry **retry_link(int kind, const void *key, uint32_t size)
+{
+    vk_retry **link = &V.failures;
+    while (*link) {
+        vk_retry *r = *link;
+        if (r->kind == kind && r->size == size && !memcmp(r->key, key, size)) break;
+        link = &r->next;
+    }
+    return link;
+}
+
+static int retry_blocked(int kind, const void *key, uint32_t size)
+{
+    vk_retry *r = *retry_link(kind, key, size);
+    uint32_t frame = pkr_dev ? pkr_dev->frame : 0;
+    return r && (r->attempts >= 5 || (uint32_t)(frame - r->frame) < 60);
+}
+
+static void retry_result(int kind, const void *key, uint32_t size, int success)
+{
+    vk_retry **link = retry_link(kind, key, size);
+    if (success) {
+        if (*link) { vk_retry *r = *link; *link = r->next; free(r); }
+        return;
+    }
+    if (!*link) {
+        *link = (vk_retry *)calloc(1, sizeof **link);
+        if (!*link) {
+            pkr_renderer_lost("out of memory tracking Vulkan creation failures");
+            return;
+        }
+        (*link)->kind = kind; (*link)->size = size;
+        memcpy((*link)->key, key, size);
+    }
+    (*link)->frame = pkr_dev ? pkr_dev->frame : 0;
+    ++(*link)->attempts;
+}
+
 static VkShaderModule words_module(const uint32_t *words, uint32_t count)
 {
     VkShaderModuleCreateInfo ci = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
     ci.codeSize = (size_t)count * 4; ci.pCode = words;
     VkShaderModule module = VK_NULL_HANDLE;
-    check(vkCreateShaderModule(V.dev, &ci, NULL, &module), "vkCreateShaderModule");
+    VkResult r = vkCreateShaderModule(V.dev, &ci, NULL, &module);
+    if (r != VK_SUCCESS) {
+        if (r == VK_ERROR_DEVICE_LOST) check(r, "vkCreateShaderModule");
+        LOGVK("vkCreateShaderModule failed: %d", (int)r);
+        return VK_NULL_HANDLE;
+    }
     return module;
 }
 
-/* SPIR-V of a shader translated on the device (a mod): glslang, cached in
- * userdata/ShaderCache/vulkan by the hash of the text, so it compiles once. */
+/* PKR_RENDERFIX1: SPIR-V of a shader translated on the device (a mod): glslang,
+ * cached in userdata/ShaderCache/vulkan-position-v2 by the text hash. */
 extern int pkr_glslang_compile(int pixel, const char *source, uint32_t **words, uint32_t *count, char *log, size_t log_cap);
 
 static VkShaderModule runtime_module(const pkr_lib_shader *lib)
 {
     size_t n = strlen(lib->text) + 32;
     char *src = (char *)malloc(n);
+    if (!src) { LOGVK("%s: source allocation failed", lib->name); return VK_NULL_HANDLE; }
     snprintf(src, n, "#version 450\n%s", lib->text);
     uint64_t hash = fnv64(src, strlen(src)) ^ (lib->pixel ? 0x9E3779B97F4A7C15ull : 0);
     char path[1200];
@@ -1387,7 +1521,7 @@ static VkShaderModule runtime_module(const pkr_lib_shader *lib)
             fseek(f, 0, SEEK_SET);
             if (size > 20 && size % 4 == 0) {
                 words = (uint32_t *)malloc((size_t)size);
-                if (fread(words, 1, (size_t)size, f) == (size_t)size && words[0] == 0x07230203u) { count = (uint32_t)(size / 4); cached = 1; }
+                if (words && fread(words, 1, (size_t)size, f) == (size_t)size && words[0] == 0x07230203u) { count = (uint32_t)(size / 4); cached = 1; }
                 else { free(words); words = NULL; }
             }
             fclose(f);
@@ -1428,8 +1562,10 @@ static VkShaderModule library_module(const pkr_lib_shader *lib)
 {
     pkr_lib_shader *entry = (pkr_lib_shader *)lib;     /* entries are ours: the module is cached on them */
     if (!entry->backend_module) {
+        if (retry_blocked(RETRY_LIBRARY, &lib, sizeof lib)) return VK_NULL_HANDLE;
         VkShaderModule m = lib->spirv ? words_module(lib->spirv, lib->spv_words) : runtime_module(lib);
-        entry->backend_module = (uint64_t)(uintptr_t)m;
+        retry_result(RETRY_LIBRARY, &lib, sizeof lib, m != VK_NULL_HANDLE);
+        if (m) entry->backend_module = (uint64_t)(uintptr_t)m;
     }
     return (VkShaderModule)(uintptr_t)entry->backend_module;
 }
@@ -1437,10 +1573,78 @@ static VkShaderModule library_module(const pkr_lib_shader *lib)
 static VkShaderModule builtin_module(int which)
 {
     if (!V.builtin_modules[which]) {
+        if (retry_blocked(RETRY_BUILTIN, &which, sizeof which)) return VK_NULL_HANDLE;
         const pkr_lib_builtin *b = &pkr_shader_library.builtins[which];
-        V.builtin_modules[which] = words_module(pkr_shader_library.spv + b->spv, b->spv_words);
+        VkShaderModule m = words_module(pkr_shader_library.spv + b->spv, b->spv_words);
+        retry_result(RETRY_BUILTIN, &which, sizeof which, m != VK_NULL_HANDLE);
+        if (m) V.builtin_modules[which] = m;
     }
     return V.builtin_modules[which];
+}
+
+/* Replace the generic sampler block with eight typed declarations. All FF
+ * state (including texture presence) remains specialization constants. The
+ * absent-texture case uses a 2D dummy, so only 3^8 modules can ever exist.
+ * Prebuilding all variants is far above the 200 KB budget; compile lazily and
+ * retain the existing on-disk SPIR-V cache and compilation-time log. */
+static VkShaderModule ff_pixel_module(const pkr_ff_key *key)
+{
+    uint32_t ids[128], kinds[8] = { 0 }, has[8] = { 0 };
+    int32_t values[128];
+    int n = pkr_ff_spec(key, 1, ids, values, 128);
+    for (int i = 0; i < n; ++i) {
+        if (ids[i] < 40 || ids[i] >= 120) continue;
+        uint32_t stage = (ids[i] - 40) / 10, field = (ids[i] - 40) % 10;
+        if (field == 6) kinds[stage] = (uint32_t)values[i];
+        if (field == 8) has[stage] = (uint32_t)values[i];
+    }
+    uint32_t index = 0, power = 1;
+    for (int stage = 0; stage < 8; ++stage) {
+        if (!has[stage]) kinds[stage] = 0;
+        if (kinds[stage] > 2) return VK_NULL_HANDLE;
+        index += kinds[stage] * power; power *= 3;
+    }
+    if (V.ff_pixel_modules[index]) return V.ff_pixel_modules[index];
+    if (retry_blocked(RETRY_FF, &index, sizeof index)) return VK_NULL_HANDLE;
+    const pkr_lib_builtin *b = &pkr_shader_library.builtins[PKR_BUILTIN_FF_PS];
+    const char *body = pkr_shader_library.text + b->gles;
+    const char *samplers = strstr(body, "#ifdef VULKAN");
+    const char *rest = samplers ? strstr(samplers, "vec4 ff_project(") : NULL;
+    VkShaderModule module = VK_NULL_HANDLE;
+    if (!rest) {
+        LOGVK("typed fixed-function fragment: sampler template missing");
+    } else {
+        size_t size = strlen(body) + 16384;
+        char *text = (char *)malloc(size);
+        if (!text) {
+            LOGVK("typed fixed-function fragment: source allocation failed");
+        } else {
+            size_t used = (size_t)snprintf(text, size, "#undef VULKAN\n");
+#define FF_DECLARE(id, name) used += (size_t)snprintf(text + used, size - used, \
+                "layout(constant_id = %u) const int " #name " = 0;\n", (unsigned)(id));
+            PKR_SPEC_FF_PS(FF_DECLARE)
+#undef FF_DECLARE
+            used += (size_t)snprintf(text + used, size - used, "%.*s", (int)(samplers - body), body);
+            for (int stage = 0; stage < 8; ++stage) {
+                const char *type = kinds[stage] == 1 ? "Cube" : kinds[stage] == 2 ? "3D" : "2D";
+                const char *coord = kinds[stage] ? "xyz" : "xy";
+                used += (size_t)snprintf(text + used, size - used,
+                    "layout(binding = %d) uniform highp sampler%s ff_sampler%d;\n"
+                    "vec4 ff_tex%d(vec4 tc) { return texture(ff_sampler%d, tc.%s); }\n",
+                    4 + stage, type, stage, stage, stage, coord);
+            }
+            snprintf(text + used, size - used, "%s", rest);
+            pkr_lib_shader shader = { 0 };
+            shader.pixel = 1; shader.text = text; shader.name = "typed fixed-function fragment";
+            uint64_t start = pkr_now_ns();
+            module = runtime_module(&shader);
+            if (module) LOGVK("FF sampler module %u: ready in %.1f ms", index, (double)(pkr_now_ns() - start) / 1e6);
+            free(text);
+        }
+    }
+    retry_result(RETRY_FF, &index, sizeof index, module != VK_NULL_HANDLE);
+    if (module) V.ff_pixel_modules[index] = module;
+    return module;
 }
 
 static void spec_add(vk_module *m, uint32_t id, int32_t value)
@@ -1478,9 +1682,9 @@ static vk_module *module_get(int pixel, const pkr_draw *draw, uint64_t variant, 
         return m->module ? m : NULL;
     }
     vk_module *m = (vk_module *)calloc(1, sizeof *m);
+    if (!m) { pkr_renderer_lost("out of memory allocating Vulkan shader variant"); return NULL; }
     m->pixel = pixel; m->shader_id = id; m->variant = variant; m->ff_hash = ff_hash; m->shader = shader;
     if (!id) memcpy(m->ff, ff, ff_size);
-    m->uid = ++V.next_uid;
     if (shader) {
         const pkr_lib_shader *lib = shader->lib;
         m->module = library_module(lib);
@@ -1495,7 +1699,7 @@ static vk_module *module_get(int pixel, const pkr_draw *draw, uint64_t variant, 
                 if (lib->input_mask & (1u << loc)) spec_add(m, loc, modes[loc]);
         }
     } else if (pkr_ff_valid(&draw->ff, pixel)) {
-        m->module = builtin_module(pixel ? PKR_BUILTIN_FF_PS : PKR_BUILTIN_FF_VS);
+        m->module = pixel ? ff_pixel_module(&draw->ff) : builtin_module(PKR_BUILTIN_FF_VS);
         uint32_t ids[128];
         int32_t values[128];
         int n = pkr_ff_spec(&draw->ff, pixel, ids, values, 128);
@@ -1516,6 +1720,8 @@ static vk_module *module_get(int pixel, const pkr_draw *draw, uint64_t variant, 
                 if (PKR_FF_INPUTS & (1u << loc)) spec_add(m, loc, modes[loc]);
         }
     }
+    if (!m->module) { free(m); return NULL; }
+    m->uid = ++V.next_uid;
     m->next = V.modules[bucket];
     V.modules[bucket] = m;
     return m->module ? m : NULL;
@@ -1596,6 +1802,7 @@ static VkPipeline pipeline_get(const vk_pipe_key *k, const vk_module *vs, const 
     unsigned slot = h & 1023u;
     for (vk_pipe *p = V.pipes[slot]; p; p = p->next)
         if (p->hash == h && !memcmp(&p->key, k, sizeof *k)) return p->pipe;
+    if (retry_blocked(RETRY_PIPE, k, sizeof *k)) return VK_NULL_HANDLE;
     VkPipelineShaderStageCreateInfo stages[2] = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO },
                                                   { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO } };
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vs->module; stages[0].pName = "main";
@@ -1664,8 +1871,19 @@ static VkPipeline pipeline_get(const vk_pipe_key *k, const vk_module *vs, const 
     void_blocking_begin();
     VkResult r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &pipe);
     void_blocking_end();
-    if (r != VK_SUCCESS) LOGVK("vkCreateGraphicsPipelines failed: %d (vs %u ps %u)", (int)r, vs->shader_id, ps->shader_id);
+    retry_result(RETRY_PIPE, k, sizeof *k, r == VK_SUCCESS && pipe != VK_NULL_HANDLE);
+    if (r != VK_SUCCESS || !pipe) {
+        if (r == VK_ERROR_DEVICE_LOST) check(r, "vkCreateGraphicsPipelines");
+        LOGVK("vkCreateGraphicsPipelines failed: %d (vs %u ps %u)", (int)r, vs->shader_id, ps->shader_id);
+        if (pipe) vkDestroyPipeline(V.dev, pipe, NULL);
+        return VK_NULL_HANDLE;
+    }
     vk_pipe *p = (vk_pipe *)calloc(1, sizeof *p);
+    if (!p) {
+        vkDestroyPipeline(V.dev, pipe, NULL);
+        pkr_renderer_lost("out of memory caching Vulkan pipeline");
+        return VK_NULL_HANDLE;
+    }
     p->key = *k; p->hash = h; p->pipe = pipe;
     p->next = V.pipes[slot];
     V.pipes[slot] = p;
@@ -1735,22 +1953,35 @@ static VkSampler sampler_for(const uint32_t *ss, int has_mips)
 static VkDescriptorSet descriptor_alloc(VkDescriptorSetLayout layout)
 {
     vk_slot *s = &V.slots[V.cur];
+    uint32_t samplers = layout == V.dsl ? 20u : (layout == V.present_dsl ? 1u : 2u);
     for (;;) {
         if (s->dpool_cur == s->dpool_count) {
-            if (s->dpool_count == 16) return VK_NULL_HANDLE;
+            if (s->dpool_count == s->dpool_capacity) {
+                int capacity = s->dpool_capacity ? s->dpool_capacity * 2 : 16;
+                vk_descriptor_pool *pools = realloc(s->dpools, (size_t)capacity * sizeof *pools);
+                if (!pools) { pkr_renderer_lost("descriptor pool tracking allocation failed"); abort(); }
+                s->dpools = pools; s->dpool_capacity = capacity;
+            }
             VkDescriptorPoolSize sizes[2] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 4 * 1024 },
                                               { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8 * 1024 } };
             VkDescriptorPoolCreateInfo ci = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
             ci.maxSets = 1024; ci.poolSizeCount = 2; ci.pPoolSizes = sizes;
-            if (vkCreateDescriptorPool(V.dev, &ci, NULL, &s->dpools[s->dpool_count]) != VK_SUCCESS) return VK_NULL_HANDLE;
+            vk_descriptor_pool *pool = &s->dpools[s->dpool_count];
+            VkResult r = vkCreateDescriptorPool(V.dev, &ci, NULL, &pool->handle);
+            if (r != VK_SUCCESS) { check(r, "vkCreateDescriptorPool"); pkr_renderer_lost("descriptor pool allocation failed"); abort(); }
+            pool->sets_left = 1024; pool->samplers_left = 8192;
             ++s->dpool_count;
         }
+        vk_descriptor_pool *pool = &s->dpools[s->dpool_cur];
+        /* Vulkan 1.0: never even attempt an allocation beyond the declared capacity. */
+        if (!pool->sets_left || pool->samplers_left < samplers) { ++s->dpool_cur; continue; }
         VkDescriptorSetAllocateInfo ai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-        ai.descriptorPool = s->dpools[s->dpool_cur]; ai.descriptorSetCount = 1; ai.pSetLayouts = &layout;
+        ai.descriptorPool = pool->handle; ai.descriptorSetCount = 1; ai.pSetLayouts = &layout;
         VkDescriptorSet set;
         VkResult r = vkAllocateDescriptorSets(V.dev, &ai, &set);
-        if (r == VK_SUCCESS) return set;
-        ++s->dpool_cur;
+        if (r != VK_SUCCESS) { check(r, "vkAllocateDescriptorSets"); pkr_renderer_lost("descriptor set allocation failed"); abort(); }
+        --pool->sets_left; pool->samplers_left -= samplers;
+        return set;
     }
 }
 
@@ -1758,19 +1989,19 @@ static VkDescriptorSet descriptor_alloc(VkDescriptorSetLayout layout)
  * the offsets go with each bind. */
 enum { UBO_CONST = 256 * 16 + 64 * 16, UBO_FF = sizeof(pkr_ff_uniforms), UBO_PORT = 64 };
 
-static uint32_t ubo_put(const void *data, uint32_t size)
-{
-    uint32_t at = ring_alloc(&V.uniforms, size, V.ubo_align);
-    memcpy(V.uniforms.mem.map + at, data, size);
-    return at;
-}
-
 /* ================================================================ draw */
 static void vk_begin_frame(pkr_device *d);
 
 static void vk_draw(pkr_device *d, const pkr_draw *draw)
 {
     if (!V.ready) return;
+    if (V.turnip_draw_order) {
+        /* This game's screen-space quads use XYZ as well as POSITIONT. */
+        int interface = !draw->vs && !d->st.rs[7] && !d->st.color.tex && !d->st.color.none;
+        for (int i = 0; i < d->st.decl.count; ++i)
+            if (d->st.decl.el[i].usage == 9 && !d->st.decl.el[i].usage_index) interface = 1;
+        if (interface || V.turnip_scene_draws++ % 256u == 0) turnip_draw_barrier();
+    }
     vk_target t;
     target_select(d, &t);
     uint8_t modes[16];
@@ -1779,16 +2010,18 @@ static void vk_draw(pkr_device *d, const pkr_draw *draw)
     vk_module *ps = module_get(1, draw, draw->ps ? (uint64_t)draw->alpha_func | ((uint64_t)draw->fog << 4) : 0, NULL);
     if (!vs || !ps) return;
     const uint32_t *rs = d->st.rs;
-    /* Uniforms first: a full ring may submit the frame so far (a new serial),
-     * and every resource below is marked with the serial it is drawn in. */
-    static uint8_t constants[UBO_CONST];
+    /* Pack on the CPU first, then reserve ALL blocks before copying any of
+     * them. A reservation can submit the current serial; vertex/index buffer
+     * versions below are stamped only afterwards, in the actual draw serial. */
+    static uint8_t constants[2][UBO_CONST];
+    static pkr_ff_uniforms ffu;
+    uint32_t sizes[4] = { 0, 0, 0, UBO_PORT };
     uint32_t offs[4] = { 0, 0, 0, 0 };
-    if (draw->vs) offs[0] = ubo_put(constants, pkr_shader_pack_constants(draw->vs, &d->st, constants, sizeof constants));
-    if (draw->ps) offs[1] = ubo_put(constants, pkr_shader_pack_constants(draw->ps, &d->st, constants, sizeof constants));
+    if (draw->vs) sizes[0] = pkr_shader_pack_constants(draw->vs, &d->st, constants[0], sizeof constants[0]);
+    if (draw->ps) sizes[1] = pkr_shader_pack_constants(draw->ps, &d->st, constants[1], sizeof constants[1]);
     if (!draw->vs || !draw->ps) {
-        static pkr_ff_uniforms ffu;
         pkr_ff_uniforms_fill(d, &ffu);
-        offs[2] = ubo_put(&ffu, sizeof ffu);
+        sizes[2] = sizeof ffu;
     }
     float port[16] = { 0 };
     float vw = (float)(d->st.viewport.w ? d->st.viewport.w : 1) * V.target_scale;
@@ -1802,7 +2035,10 @@ static void vk_draw(pkr_device *d, const pkr_draw *draw)
     port[8] = (float)((fc >> 16) & 255) / 255.0f; port[9] = (float)((fc >> 8) & 255) / 255.0f;
     port[10] = (float)(fc & 255) / 255.0f; port[11] = 1.0f;
     port[12] = 1.0f; port[13] = 0.0f;
-    offs[3] = ubo_put(port, sizeof port);
+    ring_alloc_blocks(&V.uniforms, sizes, 4, V.ubo_align, offs);
+    const void *blocks[4] = { constants[0], constants[1], &ffu, port };
+    for (uint32_t b = 0; b < 4; ++b)
+        if (sizes[b]) memcpy(V.uniforms.mem.map + offs[b], blocks[b], sizes[b]);
     /* ---- pipeline key */
     vk_pipe_key k;
     memset(&k, 0, sizeof k);
@@ -1915,10 +2151,13 @@ static void vk_draw(pkr_device *d, const pkr_draw *draw)
         VkDescriptorImageInfo imgs[24];
         VkWriteDescriptorSet w[25];
         uint32_t n = 0;
-        w[n] = (VkWriteDescriptorSet){ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-        w[n].dstSet = set; w[n].dstBinding = 0; w[n].descriptorCount = 4;
-        w[n].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; w[n].pBufferInfo = bufs;
-        ++n;
+        /* Bindings 0..3 have different stageFlags: a write cannot span them. */
+        for (uint32_t b = 0; b < 4; ++b) {
+            w[n] = (VkWriteDescriptorSet){ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+            w[n].dstSet = set; w[n].dstBinding = b; w[n].descriptorCount = 1;
+            w[n].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; w[n].pBufferInfo = &bufs[b];
+            ++n;
+        }
         for (uint32_t b = 4; b < 24; ++b) {
             if (!views[b]) continue;
             imgs[b].sampler = samplers[b]; imgs[b].imageView = views[b]->view;
@@ -1932,6 +2171,7 @@ static void vk_draw(pkr_device *d, const pkr_draw *draw)
         V.cur_set = set;
         V.cur_set_sig = sig;
     }
+    for (uint32_t b = 0; b < 4; ++b) ring_reference(&V.uniforms, offs[b], sizes[b]);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, V.layout, 0, 1, &V.cur_set, 4, offs);
     /* ---- vertex and index buffers */
     for (uint32_t b = 0; b < 9; ++b) {
@@ -2250,6 +2490,7 @@ static int vk_gamma_prepare(const pkr_device *d, vk_slot *s)
     copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     copy.imageSubresource.layerCount = 1;
     copy.imageExtent = (VkExtent3D){ PKR_GAMMA_ENTRIES, 1, 1 };
+    ring_reference(&V.staging, offset, 2 * PKR_GAMMA_ENTRIES);
     vkCmdCopyBufferToImage(cb, V.staging.buf, lut->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     transition(cb, lut, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     s->gamma_generation = d->gamma_generation;
@@ -2934,6 +3175,10 @@ static int format_sampled(VkFormat format)
 static void vk_close_instance(void)
 {
     if (V.dev && vkDestroyDevice) vkDestroyDevice(V.dev, NULL);
+    for (int i = 0; i < FRAMES; ++i) {
+        free(V.slots[i].dpools); V.slots[i].dpools = NULL;
+        V.slots[i].dpool_count = V.slots[i].dpool_cur = V.slots[i].dpool_capacity = 0;
+    }
     if (V.instance && vkDestroyInstance) vkDestroyInstance(V.instance, NULL);
     V.dev = VK_NULL_HANDLE; V.instance = VK_NULL_HANDLE; V.phys = VK_NULL_HANDLE;
 }
@@ -3081,6 +3326,11 @@ static int vk_init(pkr_device *d)
     /* The selected driver only: an app-local driver is never tried through the system's first, and a
      * driver that cannot start is replaced by nothing: the launcher's renderer failure (pkr_device.c). */
     if (!vk_open_device(pkr_vk_driver(), &have)) return 0;
+    V.turnip_draw_order = V.driver == PKR_VK_TURNIP && strstr(V.props.deviceName, "Turnip") &&
+        getenv("PKR_TURNIP_DRAW_ORDER") != NULL;
+    if (V.turnip_draw_order)
+        LOGVK("Adreno 650 Turnip cache workaround active: execution every 256 scene draws and before interface draws");
+
     vkGetDeviceQueue(V.dev, V.queue_family, 0, &V.queue);
     V.has_aniso = have.samplerAnisotropy;
     V.max_aniso = V.has_aniso ? V.props.limits.maxSamplerAnisotropy : 1.0f;
@@ -3173,7 +3423,8 @@ static int vk_init(pkr_device *d)
     /* caches: SPIR-V files and the driver's pipeline cache */
     const char *cache = void_cache_dir();
     if (cache) {
-        snprintf(V.cache_dir, sizeof V.cache_dir, "%s/vulkan", cache);
+        /* PKR_RENDERFIX1: drop stale SPIR-V and pipelines without deleting files. */
+        snprintf(V.cache_dir, sizeof V.cache_dir, "%s/vulkan-position-v2", cache);
         if (mkdir(V.cache_dir, 0775) != 0 && errno != EEXIST) V.cache_dir[0] = 0;
     }
     void *pdata = NULL;
@@ -3227,6 +3478,22 @@ static void vk_shutdown(pkr_device *d)
     if (!V.dev) return;
     pass_end();
     vkDeviceWaitIdle(V.dev);
+    while (V.failures) {
+        vk_retry *next = V.failures->next;
+        free(V.failures); V.failures = next;
+    }
+    for (int i = 0; i < FF_PIXEL_MODULES; ++i) {
+        if (V.ff_pixel_modules[i]) vkDestroyShaderModule(V.dev, V.ff_pixel_modules[i], NULL);
+        V.ff_pixel_modules[i] = VK_NULL_HANDLE;
+    }
+    for (int bucket = 0; bucket < 256; ++bucket) {
+        vk_module *module = V.modules[bucket];
+        while (module) {
+            vk_module *next = module->next;
+            free(module); module = next;
+        }
+        V.modules[bucket] = NULL;
+    }
     int pending = V.deferred_count;
     hit_release_history();
     for (int i = 0; i < FRAMES; ++i) tex_release(&V.slots[i].gamma_lut);
@@ -3256,6 +3523,7 @@ static void vk_shutdown(pkr_device *d)
 static void vk_begin_frame(pkr_device *d)
 {
     (void)d;
+    V.turnip_scene_draws = 0;
     if (!V.ready) return;
     follow_window();
 }

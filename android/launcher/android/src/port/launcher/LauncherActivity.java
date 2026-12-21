@@ -68,7 +68,7 @@ public final class LauncherActivity extends Activity {
     private int touchSequence;
     private final Set<Integer> refreshPending = new LinkedHashSet<>();
     private static final class FileStatus {
-        final Set<File> unpacked = new LinkedHashSet<>();
+        final Set<java.io.File> unpacked = new LinkedHashSet<>();
         final java.util.Set<Spec.Distribution> ready = new java.util.HashSet<>();
         final java.util.Map<Spec.Part, List<String>> missing = new java.util.HashMap<>();
         String conflict;
@@ -1056,7 +1056,7 @@ public final class LauncherActivity extends Activity {
             saved = false;
         }
         if (!saved) {
-            note(Texts.PLAY, Texts.t(this, Texts.E_SAVE_OPTION), true);
+            if (accept) note(Texts.PLAY, Texts.t(this, Texts.E_SAVE_OPTION), true);
             return;
         }
         if (rememberTextures) rememberTextureOffer();

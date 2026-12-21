@@ -56,6 +56,8 @@ static void (*missing_stubs[1])(void);
 static char *missing_names[1];
 static uint32_t missing_vas[1];
 static void missing_import(void) {}
+static int pk_exe_layout_ok(const char *name, const uint8_t *bytes, size_t size) { (void)name; (void)bytes; (void)size; return 1; }
+static void void_pe_problem_set(const char *kind, const char *file) { (void)kind; (void)file; }
 static const void_shim *void_shim_find(const char *dll, const char *name, uint32_t ordinal) {
     static const void_shim shim = { "test", missing_import };
     (void)dll; (void)name; (void)ordinal; return &shim;
@@ -151,17 +153,17 @@ static uint8_t *pe_file(int kind) {
 static void pe_cases(void) {
     for (int kind = 1; kind <= 2; ++kind) {
         void_module m = { "qa", 0, 0, 0, 0 }; claims = releases = claimed = 0;
-        check(!map_image(&m, "qa", TEST_BASE, pe_file(kind), 0x400));
+        check(!map_image(&m, "qa", TEST_BASE, pe_file(kind), 0x400, 0));
         check(claims == 1 && releases == 1 && !claimed);
     }
     void_module m = { "qa", 0, 0, 0, 0 }; claims = releases = claimed = 0;
-    check(map_image(&m, "qa", TEST_BASE, pe_file(0), 0x400));
+    check(map_image(&m, "qa", TEST_BASE, pe_file(0), 0x400, 0));
     check(claims == 1 && !releases && claimed && m.state == ST_MAPPED && guest[0x1000] == 0xA5);
     fail_claim = 1; claims = releases = claimed = 0;
-    check(!map_image(&m, "qa", TEST_BASE, pe_file(0), 0x400));
+    check(!map_image(&m, "qa", TEST_BASE, pe_file(0), 0x400, 0));
     check(claims == 1 && !releases && !claimed);
     fail_asset = 1; claims = releases = claimed = 0;
-    check(!map_image(&m, "qa", TEST_BASE, NULL, 0));
+    check(!map_image(&m, "qa", TEST_BASE, NULL, 0, 0));
     check(!claims && !releases && !claimed);
 }
 int main(int argc, char **argv) {
@@ -179,7 +181,7 @@ def compile_harness(work, memory, pe, name):
     source = work / (name + ".c")
     source.write_text(PREFIX + function(memory, "int void_vm_find(const uint8_t *pattern, uint32_t length, uint32_t *hits, int max)")
                       + PE_PREFIX + function(pe, "static uint32_t thunk_for(const char *dll, const char *name, uint32_t ordinal, int create_missing)")
-                      + function(pe, "static int map_image(void_module *m, const char *path, uint32_t expected_base, uint8_t *prepared, size_t prepared_size)")
+                      + function(pe, "static int map_image(void_module *m, const char *path, uint32_t expected_base, uint8_t *prepared, size_t prepared_size, int overridden)")
                       + SUFFIX, encoding="utf-8")
     exe = work / (name + (".exe" if os.name == "nt" else ""))
     if os.name == "nt":

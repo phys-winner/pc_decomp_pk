@@ -192,7 +192,7 @@ final class GameScripts {
         if (tree != null) loose(tree,"lscripts/",inventory,new long[]{0},0);
         File[] files=data.listFiles();
         if (files == null) throw new IOException("cannot list Data");
-        StringBuilder metadata=new StringBuilder("game-scripts-v3\n").append(build).append('\n')
+        StringBuilder metadata=new StringBuilder("game-scripts-v5\n").append(build).append('\n')
             .append(data.getCanonicalPath()).append('\n');
         Arrays.sort(files,Comparator.comparing(File::getName));
         for (File f:files) if (f.getName().toLowerCase(Locale.ROOT).endsWith(".pak")) {
@@ -255,6 +255,10 @@ final class GameScripts {
     /** Same ZMI1 regions used by zipmount.c; the launcher owns the archive descriptor.
      * Reopening /proc/self/fd gives each RandomAccessFile an independent seek cursor. */
     static GameScripts inspectMounted(File index, File archive, File sidecar, InputStream manifest) throws IOException {
+        return inspectMounted(index,archive,sidecar,null,manifest);
+    }
+
+    static GameScripts inspectMounted(File index, File archive, File sidecar, File mod, InputStream manifest) throws IOException {
         Map<String,long[]> stock = stock(manifest);
         long length = index.length();
         if (length < 48 || length > 32*1024*1024) throw new IOException("invalid mount index size");
@@ -287,7 +291,7 @@ final class GameScripts {
             }
             if (!p.startsWith("data/")) continue;
             p=p.substring(5);
-            if (!p.startsWith("lscripts/") && !(p.endsWith(".pak") && p.indexOf('/') < 0)) continue;
+            if (!p.startsWith("lscripts/") && !((p.endsWith(".pak") || mod != null && p.endsWith(".pkm")) && p.indexOf('/') < 0)) continue;
             if (offset > source.length() || size > source.length()-offset)
                 throw new IOException("mount region outside source");
             if (files.put(p,source) != null) throw new IOException("duplicate mount path");
@@ -298,18 +302,67 @@ final class GameScripts {
         if (data != null) {
             File[] loosePacks=data.listFiles();
             if (loosePacks == null) throw new IOException("cannot list mounted Data");
-            for (File f:loosePacks) if (f.getName().toLowerCase(Locale.ROOT).endsWith(".pak")) {
+            for (File f:loosePacks) if (f.getName().toLowerCase(Locale.ROOT).endsWith(".pak") || mod != null && packName(f.getName())) {
                 String p=path(f.getName()); files.put(p,f); regions.put(p,new long[]{0,f.length()});
             }
         }
+        File tree=data == null ? null : child(data,"lscripts");
+        Map<String,Source> looseFiles=new TreeMap<>(); long[] looseTotal={0};
+        if (tree != null) loose(tree,"lscripts/",looseFiles,looseTotal,0);
+        for (Map.Entry<String,Source> entry:looseFiles.entrySet()) {
+            Source s=entry.getValue(); files.put(entry.getKey(),s.file); regions.put(entry.getKey(),new long[]{0,s.size});
+        }
+        if (mod != null) addLayer(mod,files,regions);
+        return compare(stock,readEffective(files,regions,mod!=null),mod!=null);
+    }
+
+    private static boolean packName(String name) {
+        String p=name.toLowerCase(Locale.ROOT);
+        return p.endsWith(".pak") || p.endsWith(".pkm");
+    }
+
+    private static void addLayer(File root,Map<String,File> files,Map<String,long[]> regions) throws IOException {
+        File data=root.getName().equalsIgnoreCase("data") ? root : child(root,"data");
+        if (data==null) return;
+        File[] children=data.listFiles();
+        if (children==null) throw new IOException("cannot list layered Data");
+        for (File f:children) if (f.isFile() && packName(f.getName())) {
+            if (Files.isSymbolicLink(f.toPath())) throw new IOException("symlink pak");
+            String p=path(f.getName()); files.put(p,f); regions.put(p,new long[]{0,f.length()});
+        }
+        File tree=child(data,"lscripts");
+        Map<String,Source> inventory=new TreeMap<>();
+        if (tree!=null) loose(tree,"lscripts/",inventory,new long[]{0},0);
+        for (Map.Entry<String,Source> entry:inventory.entrySet()) {
+            Source s=entry.getValue(); files.put(entry.getKey(),s.file); regions.put(entry.getKey(),new long[]{0,s.size});
+        }
+    }
+
+    private static Map<String,Source> readEffective(Map<String,File> files,Map<String,long[]> regions,boolean strict) throws IOException {
+        if (!files.containsKey("lscripts.pak")) throw new IOException("missing LScripts.pak");
         Map<String,Source> effective=new TreeMap<>(); long[] total={0};
         // Match the native/loose reader's pack order, then override with loose mount files.
-        List<String> packs=new ArrayList<>(files.keySet());
-        packs.remove("lscripts.pak"); packs.add("lscripts.pak");
-        for (String p:packs) if (!p.startsWith("lscripts/")) {
+        List<String> packs;
+        if (strict) {
+            // These are the PAKs registered by the stock executable; arbitrary new PAKs are inert.
+            packs=Arrays.asList("lscripts.pak","levels.pak","scripts.pak","textures.pak","textures1.pak",
+                "textures2.pak","shaders.pak","maps.pak","maps1.pak","maps2.pak","items.pak",
+                "models.pak","models1.pak","fonts.pak","sounds.pak","sounds1.pak");
+        } else {
+            packs=new ArrayList<>(files.keySet());
+            packs.remove("lscripts.pak"); packs.add("lscripts.pak");
+        }
+        for (String p:packs) if (!p.startsWith("lscripts/") && !p.endsWith(".pkm")) {
+            if (!files.containsKey(p)) continue;
             long[] region=regions.get(p);
             if (p.equals("lscripts.pak")) pak(files.get(p),region[0],region[1],true,effective,total);
+            else if (strict) pak(files.get(p),region[0],region[1],false,effective,total);
             else otherPak(files.get(p),region[0],region[1],effective,total);
+        }
+        // Native mod launches enumerate PKMs in case-folded name order, after the stock PAKs.
+        for (String p:files.keySet()) if (p.endsWith(".pkm") && p.indexOf('/')<0) {
+            long[] region=regions.get(p);
+            pak(files.get(p),region[0],region[1],false,effective,total);
         }
         for (String p:files.keySet()) if (p.startsWith("lscripts/")) {
             long[] region=regions.get(p);
@@ -317,9 +370,15 @@ final class GameScripts {
                 throw new IOException("mounted script size limit");
             effective.put(p,new Source(files.get(p),region[0],(int)region[1],(int)region[1],false));
         }
-        File tree=data == null ? null : child(data,"lscripts");
-        if (tree != null) loose(tree,"lscripts/",effective,total,0);
-        return compare(stock,effective);
+        return effective;
+    }
+
+    /** Whole same-name packs replace the lower pack before indexing; loose files override all packs. */
+    static GameScripts inspectEffective(File base,File mod,InputStream manifest) throws IOException {
+        if (mod==null) return inspect(base,manifest);
+        Map<String,File> files=new TreeMap<>(); Map<String,long[]> regions=new HashMap<>();
+        addLayer(base,files,regions); addLayer(mod,files,regions);
+        return compare(stock(manifest),readEffective(files,regions,true),true);
     }
 
     static GameScripts inspect(File folder, InputStream manifest) throws IOException {
@@ -344,6 +403,10 @@ final class GameScripts {
     }
 
     private static GameScripts compare(Map<String,long[]> stock, Map<String,Source> effective) throws IOException {
+        return compare(stock,effective,false);
+    }
+
+    private static GameScripts compare(Map<String,long[]> stock, Map<String,Source> effective, boolean complete) throws IOException {
         List<String> changed=new ArrayList<>();
         boolean modLoader=false;
         for (Map.Entry<String,Source> e:effective.entrySet()) {
@@ -363,6 +426,11 @@ final class GameScripts {
                 if (p.equals("lscripts/loader.lua")) modLoader=true;
             }
         }
+        if (complete) for (String p:stock.keySet()) if (!ignored(p) && !effective.containsKey(p)) {
+            changed.add(p);
+            if (p.equals("lscripts/loader.lua")) modLoader=true;
+        }
+        Collections.sort(changed);
         return new GameScripts(changed,modLoader);
     }
 }

@@ -68,6 +68,7 @@ static struct {
     GLsync real_fence[GLT_FENCES];             /* worker */
     uint32_t fence_gen[GLT_FENCES];            /* producer */
     _Atomic uint32_t fence_done[GLT_FENCES];   /* worker publishes the generation that signalled */
+    _Atomic uint32_t fence_failed[GLT_FENCES]; /* failure is never affirmative completion */
     int fence_free[GLT_FENCES], fence_free_count, fence_next;
     /* queries by name */
     uint32_t query_gen[GLT_QUERIES];           /* producer: bumped at every begin */
@@ -709,6 +710,15 @@ GLT_R_GEN(glGenVertexArrays)
 GLT_R_GETV(glGetIntegerv, GLint)
 GLT_R_GETV(glGetFloatv, GLfloat)
 
+/* Allocation failure must reach the producer even when hot-path error checks are asynchronous. */
+static void glt_allocation_error_s(void *arg) { *(GLenum *)arg = glGetError(); }
+static GLenum glt_allocation_error(void)
+{
+    GLenum error = GL_NO_ERROR;
+    glt_call(glt_allocation_error_s, &error);
+    return error;
+}
+
 typedef struct { GLuint obj; GLenum pname; GLint *out; } glt_objiv_call;
 static void glGetProgramiv_s(void *arg) { glt_objiv_call *c = arg; glGetProgramiv(c->obj, c->pname, c->out); }
 static void glGetShaderiv_s(void *arg) { glt_objiv_call *c = arg; glGetShaderiv(c->obj, c->pname, c->out); }
@@ -865,6 +875,7 @@ static void glt_fence_create_x(void *p)
 {
     glt_fence_a *v = p;
     Q.real_fence[v->slot] = glFenceSync(v->cond, v->flags);
+    if (!Q.real_fence[v->slot]) atomic_store_explicit(&Q.fence_failed[v->slot], v->gen, memory_order_release);
 }
 static void glt_fence_delete_x(void *p)
 {
@@ -883,6 +894,8 @@ static void glt_fences_poll_all(void)
         GLenum r = glClientWaitSync(f, 0, 0);
         if (r == GL_ALREADY_SIGNALED || r == GL_CONDITION_SATISFIED)
             atomic_store_explicit(&Q.fence_done[i], glt_live_gen[i], memory_order_release);
+        else if (r == GL_WAIT_FAILED)
+            atomic_store_explicit(&Q.fence_failed[i], glt_live_gen[i], memory_order_release);
     }
 }
 static void glt_fence_create_gen_x(void *p)
@@ -903,6 +916,8 @@ static GLsync glt_glFenceSync(GLenum cond, GLbitfield flags)
     uint32_t gen = (Q.fence_gen[slot] + 1u) & 0xFFFFFu;
     if (!gen) gen = 1;
     Q.fence_gen[slot] = gen;
+    atomic_store_explicit(&Q.fence_done[slot], 0, memory_order_relaxed);
+    atomic_store_explicit(&Q.fence_failed[slot], 0, memory_order_relaxed);
     glt_fence_a *v = glt_alloc(glt_fence_create_gen_x, sizeof *v);
     *v = (glt_fence_a){ slot, gen, cond, flags };
     GLT_COMMIT();
@@ -927,10 +942,12 @@ static void glt_wait_s(void *arg)
 {
     glt_wait_call *c = arg;
     GLsync f = Q.real_fence[c->slot];
-    if (!f || glt_live_gen[c->slot] != c->gen) { c->r = GL_ALREADY_SIGNALED; return; }
+    if (!f || glt_live_gen[c->slot] != c->gen) { c->r = GL_WAIT_FAILED; return; }
     c->r = glClientWaitSync(f, c->flags, c->timeout);
     if (c->r == GL_ALREADY_SIGNALED || c->r == GL_CONDITION_SATISFIED)
         atomic_store_explicit(&Q.fence_done[c->slot], c->gen, memory_order_release);
+    else if (c->r == GL_WAIT_FAILED)
+        atomic_store_explicit(&Q.fence_failed[c->slot], c->gen, memory_order_release);
 }
 
 static GLenum glt_glClientWaitSync(GLsync h, GLbitfield flags, GLuint64 timeout)
@@ -939,6 +956,7 @@ static GLenum glt_glClientWaitSync(GLsync h, GLbitfield flags, GLuint64 timeout)
     uint32_t gen;
     int slot = glt_fence_slot(h, &gen);
     if (slot < 0) return GL_WAIT_FAILED;
+    if (Q.fence_gen[slot] != gen || atomic_load_explicit(&Q.fence_failed[slot], memory_order_acquire) == gen) return GL_WAIT_FAILED;
     if (atomic_load_explicit(&Q.fence_done[slot], memory_order_acquire) == gen) return GL_ALREADY_SIGNALED;
     if (!timeout) {
         /* a poll: the worker looks again soon; the answer meanwhile is "not yet" */
@@ -949,6 +967,13 @@ static GLenum glt_glClientWaitSync(GLsync h, GLbitfield flags, GLuint64 timeout)
     glt_wait_call c = { slot, gen, flags, timeout, GL_WAIT_FAILED };
     glt_call(glt_wait_s, &c);
     return c.r;
+}
+
+static void glt_finish_x(void *p) { (void)p; glFinish(); }
+static void glt_glFinish(void)
+{
+    if (glt_direct()) glFinish();
+    else glt_call(glt_finish_x, NULL);
 }
 
 /* ---- queries: results published per name */
@@ -1323,6 +1348,7 @@ static void glt_stop(void)
 #define glEnableVertexAttribArray glt_glEnableVertexAttribArray
 #define glEndQuery glt_glEndQuery
 #define glFenceSync glt_glFenceSync
+#define glFinish glt_glFinish
 #define glFlush glt_glFlush
 #define glFramebufferRenderbuffer glt_glFramebufferRenderbuffer
 #define glFramebufferTexture2D glt_glFramebufferTexture2D

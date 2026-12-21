@@ -641,7 +641,9 @@ JNIEXPORT jint JNICALL Java_org_painkiller_port_GameActivity_nativeStart(JNIEnv 
         if (setenv("CRASHDAY_RENDER_WIDTH", dim, 1)) return errno;
         snprintf(dim, sizeof dim, "%d", (int)logical_h);
         if (setenv("CRASHDAY_RENDER_HEIGHT", dim, 1)) return errno;
-        pk_write_resolution(game_dir, logical_w, logical_h);
+        /* A mod run must never rewrite the base installation's config. */
+        const char *player_mod = getenv("PK_MOD");
+        if (!player_mod || !*player_mod) pk_write_resolution(game_dir, logical_w, logical_h);
         /* Reads prefer userdata/overlay when that copy exists, so the
          * installation file alone leaves the engine on the old mode. */
         char overlay[1100];

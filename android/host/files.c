@@ -21,6 +21,7 @@ uint32_t void_vm_origin(uint32_t origin);
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
+#include "pk_copy_up.h"
 
 #define WIN_MAX_PATH 260
 
@@ -31,6 +32,8 @@ static char game_root[1024], data_root[1024], overlay_root[1024];
 /* A read-only layer between the overlay and the installation: files of a mod
  * the port prepared (Painkiller: the Fix Compilation, android FixPack.java). */
 static char mods_root[1024];
+/* Player-selected payload, above the port's Fix Compilation and below userdata. */
+static char mod_root[1024];
 static char cwd[WIN_MAX_PATH] = "C:\\Games\\Painkiller Black\\Bin";
 static pthread_mutex_t cwd_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -89,7 +92,7 @@ static int under(const char *path, const char *root)
  * outside this cache's view (the game's own writes go there). */
 static int cacheable(const char *dir)
 {
-    return under(dir, game_root) || under(dir, overlay_root) || under(dir, mods_root);
+    return under(dir, game_root) || under(dir, overlay_root) || under(dir, mod_root) || under(dir, mods_root);
 }
 
 /* Installation archives are immutable during normal play. A writer opts this
@@ -281,6 +284,12 @@ void void_files_set_mods(const char *dir)
     if (mods_root[0]) void_log("[files] mod layer %s", mods_root);
 }
 
+void void_files_set_mod(const char *dir)
+{
+    snprintf(mod_root, sizeof mod_root, "%s", dir ? dir : "");
+    if (mod_root[0]) void_log("[files] player mod layer %s", mod_root);
+}
+
 /* The app's private, fast storage for derived data (program binaries). */
 static char cache_root[1024];
 void void_files_set_cache(const char *dir) { snprintf(cache_root, sizeof cache_root, "%s", dir ? dir : ""); }
@@ -438,6 +447,7 @@ static int resolve_component(char *base, size_t cap, const char *name, unsigned 
 #define RESOLVE_OVERLAY 1
 #define RESOLVE_CACHED_ONLY 2
 #define RESOLVE_WRITE 4
+#define RESOLVE_BASE 8           /* Enumeration gathers each layer explicitly. */
 
 /* The path below a mount, resolved component by component under `root`.
  * Returns 1 if the leaf exists, 0 if not, with *parent_ok as below. */
@@ -503,28 +513,41 @@ static char *to_host_ex(const char *windows_path, int flags, int *parent_exists,
     if (cache_only && !cacheable(best->host)) return NULL;
     char *host = (char *)malloc(2048);
     const char *rest = norm + best_len;
+    /* A mod's empty save tree must not expose progress bundled in the base installation. */
+    if (mod_root[0] && overlay_root[0] && !strcmp(best->host, game_root)
+        && (!strncasecmp(rest, "\\SaveGames", 10) && (!rest[10] || rest[10] == '\\'))) {
+        int ok = 0;
+        int present = resolve_below(host, 2048, overlay_root, rest, &ok, NULL, cache_only);
+        if (present < 0) { free(host); return NULL; }
+        if (parent_exists) *parent_exists = (flags & RESOLVE_WRITE) ? 1 : ok;
+        if (leaf) *leaf = present;
+        return host;
+    }
     /* A regular file of the overlay replaces the installation's for reading. */
-    if ((flags & (RESOLVE_OVERLAY | RESOLVE_WRITE)) && overlay_root[0] && !strcmp(best->host, game_root) && *rest) {
+    if (!(flags & RESOLVE_BASE) && (flags & (RESOLVE_OVERLAY | RESOLVE_WRITE)) && overlay_root[0] && !strcmp(best->host, game_root) && *rest) {
         int overlay_parent = 0;
         unsigned char kind = DT_UNKNOWN;
         int present = resolve_below(host, 2048, overlay_root, rest, &overlay_parent, &kind, cache_only);
         if (present < 0) { free(host); return NULL; }
-        if ((flags & RESOLVE_WRITE) || (present && kind != DT_DIR)) {
+        if ((flags & RESOLVE_WRITE) || present) {
             if (parent_exists) *parent_exists = (flags & RESOLVE_WRITE) ? 1 : overlay_parent;
             if (leaf) *leaf = present;
             return host;
         }
     }
-    /* The mod layer's regular files replace the installation's for reading only. */
-    if (!(flags & RESOLVE_WRITE) && mods_root[0] && !strcmp(best->host, game_root) && *rest) {
-        int mods_parent = 0;
-        unsigned char kind = DT_UNKNOWN;
-        int present = resolve_below(host, 2048, mods_root, rest, &mods_parent, &kind, cache_only);
-        if (present < 0) { free(host); return NULL; }
-        if (present && kind != DT_DIR) {
-            if (parent_exists) *parent_exists = 1;
-            if (leaf) *leaf = 1;
-            return host;
+    /* Directory attributes must also see directories that exist only in a layer. */
+    const char *layers[] = {mod_root, mods_root};
+    for (unsigned i = 0; i < sizeof layers / sizeof layers[0]; ++i) {
+        if (!(flags & (RESOLVE_WRITE | RESOLVE_BASE)) && layers[i][0] && !strcmp(best->host, game_root) && *rest) {
+            int mods_parent = 0;
+            unsigned char kind = DT_UNKNOWN;
+            int present = resolve_below(host, 2048, layers[i], rest, &mods_parent, &kind, cache_only);
+            if (present < 0) { free(host); return NULL; }
+            if (present) {
+                if (parent_exists) *parent_exists = 1;
+                if (leaf) *leaf = 1;
+                return host;
+            }
         }
     }
     int ok = 1;
@@ -532,7 +555,7 @@ static char *to_host_ex(const char *windows_path, int flags, int *parent_exists,
     if (present < 0) { free(host); return NULL; }
     if (parent_exists) *parent_exists = ok;
     if (leaf) *leaf = present;
-    const workshop_entry *track = !(flags & RESOLVE_WRITE) && !present ? workshop_track(norm) : NULL;
+    const workshop_entry *track = !(flags & (RESOLVE_WRITE | RESOLVE_BASE)) && !present ? workshop_track(norm) : NULL;
     if (track) {
         snprintf(host, 2048, "%s", track->host);
         if (parent_exists) *parent_exists = 1;
@@ -547,6 +570,8 @@ static char *to_host(const char *windows_path, int *parent_exists, char *normali
 }
 
 char *void_path_to_host(const char *windows_path) { return to_host(windows_path, NULL, NULL); }
+/* Executable images never come from the player mod or Fix Compilation layer. */
+char *void_path_to_base_host(const char *windows_path) { return to_host_ex(windows_path, RESOLVE_BASE, NULL, NULL, NULL); }
 
 /* A layer's twin of an installation directory (the overlay, the mod layer),
  * for merged listings: below the mount that holds the installation. */
@@ -1104,6 +1129,48 @@ static void note_media_file(const char *path, const char *host, int ok)
     void_log("[audio] file %s -> %s %s", path, host ? host : "-", ok ? "ok" : "miss");
 }
 
+/* Copy a lower file before any preserving write-open. A lock serializes guest copy-ups.
+ * Source may be a bounded ZIP/APK region. Only a complete copy is published. */
+static int copy_up(const char *source, const char *destination)
+{
+    static pthread_mutex_t copy_lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&copy_lock);
+    struct stat existing;
+    if (!lstat(destination, &existing)) { pthread_mutex_unlock(&copy_lock); return 0; }
+    int64_t base = 0, length = 0;
+    int in = open(source, O_RDONLY | O_CLOEXEC);
+    if (in >= 0) {
+        struct stat st;
+        if (fstat(in, &st) || !S_ISREG(st.st_mode)) {
+            close(in); pthread_mutex_unlock(&copy_lock); errno = EACCES; return -1;
+        }
+        length = st.st_size;
+    } else {
+        in = void_android_asset_open(source, &base, &length);
+        if (in < 0) { pthread_mutex_unlock(&copy_lock); return -1; }
+    }
+    prepare_write_parent(destination);
+    char temporary[2100];
+    snprintf(temporary, sizeof temporary, "%s.copy-XXXXXX", destination);
+    int out = mkstemp(temporary), result = -1;
+    if (out >= 0) {
+        if (!pk_copy_up_bytes(in, out, base, (uint64_t)length) && !fsync(out)) {
+            // Shared Android storage supports atomic rename, but does not support hard links.
+            if (!rename(temporary, destination)) result = 0;
+        }
+        int saved = errno;
+        close(out);
+        unlink(temporary);
+        errno = saved;
+    }
+    int saved = errno;
+    close(in);
+    errno = saved;
+    if (!result) listing_forget_parent(destination, 0);
+    pthread_mutex_unlock(&copy_lock);
+    return result;
+}
+
 static uint32_t create_file(const char *path, uint32_t access, uint32_t disposition, uint32_t flags, uint32_t *error)
 {
     *error = 0;
@@ -1127,10 +1194,29 @@ static uint32_t create_file(const char *path, uint32_t access, uint32_t disposit
         return WIN_INVALID_HANDLE;
     }
     int parent_ok = 0, leaf = -1;
-    int plain_read = !write && disposition == OPEN_EXISTING_;
-    int write_overlay = write && (oflags & (O_CREAT | O_TRUNC));
-    char *host = to_host_ex(path, plain_read || !write_overlay ? RESOLVE_OVERLAY : RESOLVE_WRITE, &parent_ok, &leaf, NULL);
+    int attributes = (access & 0x100u) != 0; /* FILE_WRITE_ATTRIBUTES */
+    int plain_read = !write && !attributes && disposition == OPEN_EXISTING_ && !(flags & FILE_FLAG_DELETE_ON_CLOSE_);
+    int write_overlay = write || attributes || (oflags & (O_CREAT | O_TRUNC)) || (flags & FILE_FLAG_DELETE_ON_CLOSE_);
+    char *host = to_host_ex(path, write_overlay ? RESOLVE_WRITE : RESOLVE_OVERLAY, &parent_ok, &leaf, NULL);
     if (!host) { note_media_file(path, NULL, 0); *error = ERROR_PATH_NOT_FOUND_; return WIN_INVALID_HANDLE; }
+    int lower_existed = 0;
+    if (write_overlay && under(host, overlay_root) && !leaf) {
+        int lower_leaf = 0;
+        char *lower = to_host_ex(path, RESOLVE_OVERLAY, NULL, &lower_leaf, NULL);
+        if (lower && lower_leaf && strcmp(host, lower)) {
+            if (disposition == CREATE_NEW_) {
+                free(lower); free(host); *error = ERROR_FILE_EXISTS_; return WIN_INVALID_HANDLE;
+            }
+            lower_existed = 1;
+            if (!(oflags & O_TRUNC) && copy_up(lower, host)) {
+                *error = void_errno_to_win32(errno); free(lower); free(host); return WIN_INVALID_HANDLE;
+            }
+            leaf = 1;
+            parent_ok = 1;
+            if (oflags & O_TRUNC) oflags |= O_CREAT;
+        }
+        free(lower);
+    }
     if ((write || (oflags & (O_CREAT | O_TRUNC))) && workshop_under(host)) {
         free(host); *error = ERROR_ACCESS_DENIED_; return WIN_INVALID_HANDLE;
     }
@@ -1170,7 +1256,7 @@ static uint32_t create_file(const char *path, uint32_t access, uint32_t disposit
     }
     if ((oflags & O_CREAT) && !write) oflags = (oflags & ~O_ACCMODE) | O_RDWR;
     /* Open first: OPEN_ALWAYS/CREATE_ALWAYS still report an existing file. */
-    int existed = 0, created = 0, fd = -1;
+    int existed = lower_existed, created = 0, fd = -1;
     int64_t asset_base = -1, asset_size = 0;
     if (oflags & O_CREAT) {
         if (!(oflags & O_EXCL)) {
@@ -1994,7 +2080,8 @@ static uint32_t temp_file_name(const char *dir, const char *prefix, uint32_t uni
         if (!number) number = 1;
         snprintf(out, cap, "%s%s%.3s%X.tmp", dir, (dir[0] && dir[strlen(dir) - 1] == '\\') ? "" : "\\", prefix ? prefix : "", number);
         if (unique) return number;
-        char *host = to_host(out, NULL, NULL);
+        char *host = to_host_ex(out, RESOLVE_WRITE, NULL, NULL, NULL);
+        if (host) prepare_write_parent(host);
         int fd = host ? open(host, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0664) : -1;
         if (fd >= 0) listing_forget_parent(host, 0);
         free(host);
@@ -2238,6 +2325,11 @@ static void find_workshop(find_t *found, const char *directory, const char *patt
     }
 }
 
+static int find_name_compare(const void *a, const void *b)
+{
+    return strcasecmp(((const found_t *)a)->name, ((const found_t *)b)->name);
+}
+
 static uint32_t find_first(int wide, int extended)
 {
     char *pattern_path = wide ? void_wstr_utf8(ARG(0)) : void_astr_utf8(ARG(0));
@@ -2264,18 +2356,26 @@ static uint32_t find_first(int wide, int extended)
     uint64_t start = void_perf_now_ns();
     void_blocking_begin();
     int parent_ok = 0;
-    char *host_dir = to_host(norm, &parent_ok, NULL);
+    char *host_dir = to_host_ex(norm, RESOLVE_BASE, &parent_ok, NULL, NULL);
     char *extra_dir = overlay_dir(norm);
     char *mods_dir = layer_dir(norm, mods_root);
+    char *mod_dir = layer_dir(norm, mod_root);
     struct stat dir_st = {0};
     int dir_ok = host_dir && parent_ok && !cached_stat(host_dir, &dir_st) && S_ISDIR(dir_st.st_mode);
     find_t gathered = {0};
     int dots = strlen(norm) > 3;                  /* not "c:\\" */
     if (extra_dir) find_gather(&gathered, extra_dir, pattern, dots, (int)flags);
+    if (mod_dir) find_gather(&gathered, mod_dir, pattern, dots, (int)flags);
     if (mods_dir) find_gather(&gathered, mods_dir, pattern, dots, (int)flags);
-    if (dir_ok) find_gather(&gathered, host_dir, pattern, dots, (int)flags);
+    int isolated_saves = mod_root[0] && !strncasecmp(norm, "C:\\Games\\Painkiller Black\\SaveGames", 35)
+        && (!norm[35] || norm[35] == '\\');
+    if (dir_ok && !isolated_saves) find_gather(&gathered, host_dir, pattern, dots, (int)flags);
     find_workshop(&gathered, norm, pattern, (int)flags);
-    free(host_dir); free(extra_dir); free(mods_dir);
+    // The engine registers PKMs in enumeration order, with later entries replacing earlier ones.
+    // Stable ordering also lets GameScripts inspect precisely the same effective script inventory.
+    if (mod_root[0] && !strcasecmp(pattern, "*.pkm") && gathered.count > 1)
+        qsort(gathered.found, (size_t)gathered.count, sizeof *gathered.found, find_name_compare);
+    free(host_dir); free(extra_dir); free(mods_dir); free(mod_dir);
     void_blocking_end();
     void_perf_add(VOID_PERF_FIND, void_perf_now_ns() - start, 0);
     if (!dir_ok && !gathered.count) {

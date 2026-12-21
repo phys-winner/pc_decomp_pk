@@ -81,6 +81,15 @@ int crashday_game_main(const char *game, const char *data, const char *images, i
     /* PK_MODS: the Fix Compilation files GameActivity prepared (FixPack.java). */
     const char *mods = getenv("PK_MODS");
     void_files_set_mods(mods && *mods ? mods : NULL);
+    const char *mod = getenv("PK_MOD");
+    if (mod && *mod) {
+        struct stat st;
+        if (stat(mod, &st) || !S_ISDIR(st.st_mode)) {
+            void_log("[files] selected mod folder is missing: %s", mod);
+            return 66;
+        }
+    }
+    void_files_set_mod(mod && *mod ? mod : NULL);
 #else
     char shell_overlay[1100];
     if (snprintf(shell_overlay, sizeof shell_overlay, "%s/overlay", data) >= (int)sizeof shell_overlay) return 64;
