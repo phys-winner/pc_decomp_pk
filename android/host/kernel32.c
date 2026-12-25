@@ -103,6 +103,18 @@ static uint64_t guest_clock_ns(void)
     return raw - excluded;
 }
 
+/* The guest TSC's zero (recomp_types.h __rdtsc): an hour before this process
+ * loaded the library. A constructor sets it, so no guest thread can read the
+ * counter against another base; unsigned wrap covers a phone up for less. */
+uint64_t g_tsc_base;
+__attribute__((constructor)) static void guest_tsc_init(void)
+{
+    uint64_t ticks, freq;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(ticks));
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    g_tsc_base = ticks - 3600u * freq;
+}
+
 static uint64_t boot_ns;
 uint32_t void_tick_ms(void)
 {

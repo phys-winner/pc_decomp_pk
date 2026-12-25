@@ -1742,12 +1742,21 @@ static inline void CPUID_impl(uint32_t eax_val, uint32_t ebx_val, uint32_t ecx_v
 #define CPUID(a, b, c, d) do { RECOMP_REGS_OUT(); CPUID_impl(a, b, c, d); RECOMP_REGS_IN(); } while (0)
 
 /* RDTSC: the ARM64 virtual counter rescaled to the 3.4 GHz invariant TSC of
- * the processor in the CPUID table, so cycle budgets keep their PC length. */
+ * the processor in the CPUID table, so cycle budgets keep their PC length.
+ * It counts from g_tsc_base (host/kernel32.c: an hour before the game process
+ * started, the uptime GetTickCount and QPC report), not from the phone's boot:
+ * Engine.dll 0x10001450 divides the TSC by the cycles per millisecond with a
+ * 64/32 DIV, whose quotient overflows (#DE) after 2^32 ms, 49.7 days. */
+extern VOID_HIDDEN uint64_t g_tsc_base;
+static inline uint64_t void_tsc_scale(uint64_t ticks, uint64_t base, uint64_t freq) {
+    ticks -= base;
+    return freq ? (uint64_t)(((unsigned __int128)ticks * 3400000000u) / freq) : ticks;
+}
 static inline uint64_t __rdtsc(void) {
     uint64_t ticks, freq;
     __asm__ volatile("mrs %0, cntvct_el0" : "=r"(ticks));
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
-    return freq ? (uint64_t)(((unsigned __int128)ticks * 3400000000u) / freq) : ticks;
+    return void_tsc_scale(ticks, g_tsc_base, freq);
 }
 
 /* ============================================================

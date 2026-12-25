@@ -14,6 +14,8 @@ invariant gl_Position;
 #if __VERSION__ >= 320 || defined(GL_EXT_gpu_shader5) || defined(GL_OES_gpu_shader5)
 PKR_PRECISE gl_Position;
 #endif
+// PKR_PRECISE goes on variables only: Mali's compiler rejects it on a function's
+// return type (S0042) and every fixed-function draw is lost.
 // Direct3D 9 fixed-function vertex processing for Painkiller's native renderer.
 // One shader for every fixed-function state: the state arrives as constants
 // (pkr_spec.h, FF_*; Vulkan specialization constants, #define lines on OpenGL
@@ -64,14 +66,14 @@ layout(location = 8) PKR_PRECISE out highp vec4 io_5_6;
 layout(location = 9) PKR_PRECISE out highp vec4 io_5_7;
 layout(location = 10) PKR_PRECISE out highp vec4 io_11_0;
 
-PKR_PRECISE float pkr_dot(vec2 a, vec2 b)
+float pkr_dot(vec2 a, vec2 b)
 {
     PKR_PRECISE float x = a.x * b.x;
     PKR_PRECISE float y = a.y * b.y;
     PKR_PRECISE float s = x + y;
     return s;
 }
-PKR_PRECISE float pkr_dot(vec3 a, vec3 b)
+float pkr_dot(vec3 a, vec3 b)
 {
     PKR_PRECISE float x = a.x * b.x;
     PKR_PRECISE float y = a.y * b.y;
@@ -80,7 +82,7 @@ PKR_PRECISE float pkr_dot(vec3 a, vec3 b)
     s = s + z;
     return s;
 }
-PKR_PRECISE float pkr_dot(vec4 a, vec4 b)
+float pkr_dot(vec4 a, vec4 b)
 {
     PKR_PRECISE float x = a.x * b.x;
     PKR_PRECISE float y = a.y * b.y;
@@ -92,7 +94,7 @@ PKR_PRECISE float pkr_dot(vec4 a, vec4 b)
     return s;
 }
 // PKR_RENDERFIX1: fixed scalar row order; no context-dependent matrix lowering.
-PKR_PRECISE vec4 pkr_transform(mat4 m, vec4 v)
+vec4 pkr_transform(mat4 m, vec4 v)
 {
     return vec4(pkr_dot(v, vec4(m[0].x, m[1].x, m[2].x, m[3].x)),
                 pkr_dot(v, vec4(m[0].y, m[1].y, m[2].y, m[3].y)),
@@ -100,20 +102,21 @@ PKR_PRECISE vec4 pkr_transform(mat4 m, vec4 v)
                 pkr_dot(v, vec4(m[0].w, m[1].w, m[2].w, m[3].w)));
 }
 
-PKR_PRECISE vec4 pkr_decode(vec4 v, int mode)
+vec4 pkr_decode(vec4 v, int mode)
 {
     if (mode == 1) return v.zyxw;
-    if (mode == 2) return floor(v * 255.0 + 0.5);
-    if (mode == 3) return vec4(floor(v.xy * 32767.0 + 0.5), 0.0, 1.0);
-    if (mode == 4) return floor(v * 32767.0 + 0.5);
-    if (mode == 5) return vec4(floor(v.xyz * 1023.0 + 0.5), 1.0);
+    if (mode == 2) { PKR_PRECISE vec4 r = floor(v * 255.0 + 0.5); return r; }
+    if (mode == 3) { PKR_PRECISE vec4 r = vec4(floor(v.xy * 32767.0 + 0.5), 0.0, 1.0); return r; }
+    if (mode == 4) { PKR_PRECISE vec4 r = floor(v * 32767.0 + 0.5); return r; }
+    if (mode == 5) { PKR_PRECISE vec4 r = vec4(floor(v.xyz * 1023.0 + 0.5), 1.0); return r; }
     return v;
 }
 
-PKR_PRECISE vec4 ff_sphere(vec3 r)
+vec4 ff_sphere(vec3 r)
 {
     PKR_PRECISE float m = 2.0 * sqrt(r.x * r.x + r.y * r.y + (r.z + 1.0) * (r.z + 1.0));
-    return vec4(r.x / m + 0.5, r.y / m + 0.5, 0.0, 1.0);
+    PKR_PRECISE vec4 t = vec4(r.x / m + 0.5, r.y / m + 0.5, 0.0, 1.0);
+    return t;
 }
 
 // PKR_RENDERFIX1: inout function destinations need their own precision contract.
@@ -150,7 +153,7 @@ int ff_dims(int set)
            set == 4 ? FF_DIMS_4 : set == 5 ? FF_DIMS_5 : set == 6 ? FF_DIMS_6 : FF_DIMS_7;
 }
 
-PKR_PRECISE vec4 ff_input(int set, vec4 t0, vec4 t1, vec4 t2, vec4 t3, vec4 t4, vec4 t5, vec4 t6, vec4 t7)
+vec4 ff_input(int set, vec4 t0, vec4 t1, vec4 t2, vec4 t3, vec4 t4, vec4 t5, vec4 t6, vec4 t7)
 {
     return set == 0 ? t0 : set == 1 ? t1 : set == 2 ? t2 : set == 3 ? t3 :
            set == 4 ? t4 : set == 5 ? t5 : set == 6 ? t6 : t7;
@@ -159,7 +162,7 @@ PKR_PRECISE vec4 ff_input(int set, vec4 t0, vec4 t1, vec4 t2, vec4 t3, vec4 t4, 
 // The texture coordinate of stage n: generated (camera-space normal, position,
 // reflection, sphere map) or the vertex's set, padded as Direct3D pads it for
 // the texture transform, then that transform.
-PKR_PRECISE vec4 ff_texcoord(int n, int set, int mode, int count, vec3 ec, vec3 nrm, vec4 t)
+vec4 ff_texcoord(int n, int set, int mode, int count, vec3 ec, vec3 nrm, vec4 t)
 {
     PKR_PRECISE vec4 v;
     if (mode == 1) v = vec4(nrm, 1.0);

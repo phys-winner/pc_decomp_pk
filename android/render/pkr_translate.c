@@ -848,8 +848,44 @@ static char *vertex_variants(const char *src, unsigned *input_mask)
 }
 
 /* PKR_RENDERFIX1: precise register destinations also protect skinning/address
- * arithmetic shared with varyings. Function returns protect decode/NRM helpers;
- * precision propagation alone does not cross a GLSL function call. */
+ * arithmetic shared with varyings. Precision propagation alone does not cross a
+ * GLSL function call, and Mali's compiler rejects the qualifier on a function's
+ * return type (S0042, the whole shader is lost): vertex_return_line passes
+ * every returned value through a precise local instead. */
+static int function_line(const char *p, const char *end)
+{
+    const char *open = memchr(p, '(', (size_t)(end - p));
+    if (!open) return 0;
+    return !memchr(p, '=', (size_t)(open - p)) && !memchr(p, ';', (size_t)(open - p));
+}
+
+static const char *float_type(const char *p)
+{
+    static const char *const types[] = { "float", "vec2", "vec3", "vec4", "mat3", "mat4" };
+    for (size_t i = 0; i < sizeof types / sizeof types[0]; ++i) {
+        size_t k = strlen(types[i]);
+        if (!strncmp(p, types[i], k) && p[k] == ' ') return types[i];
+    }
+    return NULL;
+}
+
+static int vertex_return_line(const char *line, size_t n, char *w, void *ctx)
+{
+    const char **type = (const char **)ctx, *end = line + n;
+    if (*line != ' ' && *line != '\t' && *line != '{' && *line != '}' && *line != '\n' && *line != '\r' && function_line(line, end))
+        *type = float_type(line);          /* NULL for void and integer functions */
+    if (!*type) return -1;
+    const char *ret = strstr(line, "return ");
+    if (!ret || ret >= end || (ret > line && ret[-1] != ' ' && ret[-1] != '\t' && ret[-1] != '{')) return -1;
+    const char *expr = ret + 7, *semi = memchr(expr, ';', (size_t)(end - expr));
+    if (!semi) return -1;
+    const char *q = expr;                  /* a plain copy has no arithmetic to protect */
+    while (q < semi && (isalnum((unsigned char)*q) || *q == '_' || *q == '.')) ++q;
+    if (q == semi) return -1;
+    return sprintf(w, "%.*s{ PKR_PRECISE %s pkr_result = %.*s; return pkr_result; }%.*s", (int)(ret - line), line,
+                   *type, (int)(semi - expr), expr, (int)(end - semi - 1), semi + 1);
+}
+
 static int vertex_precise_line(const char *line, size_t n, char *w, void *ctx)
 {
     (void)ctx;
@@ -874,9 +910,7 @@ static int vertex_precise_line(const char *line, size_t n, char *w, void *ctx)
     if (output && output < line + n && !strncmp(p, "layout(", 7))
         return sprintf(w, "%.*s PKR_PRECISE%.*s", (int)(output + 1 - line), line,
                        (int)(n - (size_t)(output + 1 - line)), output + 1);
-    if (!strncmp(p, "float ", 6) || !strncmp(p, "vec2 ", 5) ||
-        !strncmp(p, "vec3 ", 5) || !strncmp(p, "vec4 ", 5) ||
-        !strncmp(p, "mat3 ", 5) || !strncmp(p, "mat4 ", 5))
+    if (float_type(p) && !(p == line && function_line(p, line + n)))
         return sprintf(w, "%.*sPKR_PRECISE %.*s", (int)(p - line), line, (int)(n - (size_t)(p - line)), p);
     return -1;
 }
@@ -900,25 +934,25 @@ static char *vertex_position_contract(const char *src)
         "#if __VERSION__ >= 320 || defined(GL_EXT_gpu_shader5) || defined(GL_OES_gpu_shader5)\n"
         "PKR_PRECISE gl_Position;\n"
         "#endif\n"
-        "PKR_PRECISE float pkr_dot(vec2 a, vec2 b);\n"
-        "PKR_PRECISE float pkr_dot(vec3 a, vec3 b);\n"
-        "PKR_PRECISE float pkr_dot(vec4 a, vec4 b);\n"
-        "PKR_PRECISE float pkr_mix(float a, float b, float t);\n"
-        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, vec2 t);\n"
-        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, float t);\n"
-        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, vec3 t);\n"
-        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, float t);\n"
-        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, vec4 t);\n"
-        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, float t);\n";
+        "float pkr_dot(vec2 a, vec2 b);\n"
+        "float pkr_dot(vec3 a, vec3 b);\n"
+        "float pkr_dot(vec4 a, vec4 b);\n"
+        "float pkr_mix(float a, float b, float t);\n"
+        "vec2 pkr_mix(vec2 a, vec2 b, vec2 t);\n"
+        "vec2 pkr_mix(vec2 a, vec2 b, float t);\n"
+        "vec3 pkr_mix(vec3 a, vec3 b, vec3 t);\n"
+        "vec3 pkr_mix(vec3 a, vec3 b, float t);\n"
+        "vec4 pkr_mix(vec4 a, vec4 b, vec4 t);\n"
+        "vec4 pkr_mix(vec4 a, vec4 b, float t);\n";
     static const char helpers[] =
-        "PKR_PRECISE float pkr_dot(vec2 a, vec2 b)\n"
+        "float pkr_dot(vec2 a, vec2 b)\n"
         "{\n"
         "    PKR_PRECISE float x = a.x * b.x;\n"
         "    PKR_PRECISE float y = a.y * b.y;\n"
         "    PKR_PRECISE float s = x + y;\n"
         "    return s;\n"
         "}\n"
-        "PKR_PRECISE float pkr_dot(vec3 a, vec3 b)\n"
+        "float pkr_dot(vec3 a, vec3 b)\n"
         "{\n"
         "    PKR_PRECISE float x = a.x * b.x;\n"
         "    PKR_PRECISE float y = a.y * b.y;\n"
@@ -927,7 +961,7 @@ static char *vertex_position_contract(const char *src)
         "    s = s + z;\n"
         "    return s;\n"
         "}\n"
-        "PKR_PRECISE float pkr_dot(vec4 a, vec4 b)\n"
+        "float pkr_dot(vec4 a, vec4 b)\n"
         "{\n"
         "    PKR_PRECISE float x = a.x * b.x;\n"
         "    PKR_PRECISE float y = a.y * b.y;\n"
@@ -946,49 +980,49 @@ static char *vertex_position_contract(const char *src)
     free(dots);
     /* Extensions precede precision declarations, helpers follow default precision. */
     static const char lerp_helpers[] =
-        "PKR_PRECISE float pkr_mix(float a, float b, float t)\n"
+        "float pkr_mix(float a, float b, float t)\n"
         "{\n"
         "    PKR_PRECISE float u = 1.0 - t;\n"
         "    PKR_PRECISE float x = a * u;\n"
         "    PKR_PRECISE float y = b * t;\n"
         "    return x + y;\n"
         "}\n"
-        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, vec2 t)\n"
+        "vec2 pkr_mix(vec2 a, vec2 b, vec2 t)\n"
         "{\n"
         "    PKR_PRECISE vec2 u = 1.0 - t;\n"
         "    PKR_PRECISE vec2 x = a * u;\n"
         "    PKR_PRECISE vec2 y = b * t;\n"
         "    return x + y;\n"
         "}\n"
-        "PKR_PRECISE vec2 pkr_mix(vec2 a, vec2 b, float t)\n"
+        "vec2 pkr_mix(vec2 a, vec2 b, float t)\n"
         "{\n"
         "    PKR_PRECISE float u = 1.0 - t;\n"
         "    PKR_PRECISE vec2 x = a * u;\n"
         "    PKR_PRECISE vec2 y = b * t;\n"
         "    return x + y;\n"
         "}\n"
-        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, vec3 t)\n"
+        "vec3 pkr_mix(vec3 a, vec3 b, vec3 t)\n"
         "{\n"
         "    PKR_PRECISE vec3 u = 1.0 - t;\n"
         "    PKR_PRECISE vec3 x = a * u;\n"
         "    PKR_PRECISE vec3 y = b * t;\n"
         "    return x + y;\n"
         "}\n"
-        "PKR_PRECISE vec3 pkr_mix(vec3 a, vec3 b, float t)\n"
+        "vec3 pkr_mix(vec3 a, vec3 b, float t)\n"
         "{\n"
         "    PKR_PRECISE float u = 1.0 - t;\n"
         "    PKR_PRECISE vec3 x = a * u;\n"
         "    PKR_PRECISE vec3 y = b * t;\n"
         "    return x + y;\n"
         "}\n"
-        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, vec4 t)\n"
+        "vec4 pkr_mix(vec4 a, vec4 b, vec4 t)\n"
         "{\n"
         "    PKR_PRECISE vec4 u = 1.0 - t;\n"
         "    PKR_PRECISE vec4 x = a * u;\n"
         "    PKR_PRECISE vec4 y = b * t;\n"
         "    return x + y;\n"
         "}\n"
-        "PKR_PRECISE vec4 pkr_mix(vec4 a, vec4 b, float t)\n"
+        "vec4 pkr_mix(vec4 a, vec4 b, float t)\n"
         "{\n"
         "    PKR_PRECISE float u = 1.0 - t;\n"
         "    PKR_PRECISE vec4 x = a * u;\n"
@@ -999,8 +1033,11 @@ static char *vertex_position_contract(const char *src)
     char *body = insert_before(lerps, "void main()", helpers);
     free(lerps);
     free(regs);
-    char *out = insert_before(body, "#define texture2D ", header);
+    const char *type = NULL;
+    char *returns = map_lines(body, vertex_return_line, &type);
     free(body);
+    char *out = insert_before(returns, "#define texture2D ", header);
+    free(returns);
     return out;
 }
 
